@@ -2644,7 +2644,7 @@ class InvoiceController extends Controller
 
         try {
             DB::beginTransaction();
-            $invoice = Invoice::find($request->id);
+            $invoice = Invoice::whereKey($request->id)->lockForUpdate()->first();
             if (! $invoice) {
                 return response()->json(['message' => 'Invoice not found'], 404);
             }
@@ -2685,12 +2685,16 @@ class InvoiceController extends Controller
 
             app(\App\Services\DefaultTestResults::class)->prepare($request, $user->role_id == 1 ? null : $this->getTenantUserIds(), $invoice);
 
+            // Invoice editing sends billing fields, not the custom result payload.
+            // Snapshot saved results before rebuilding the selected analyses.
+            $existingTests = $invoice->invoiceTestRels()->whereNotNull('test_id_fk')->get()->keyBy('test_id_fk');
             // Delete existing invoice test relations and recreate
             $invoice->invoiceTestRels()->delete();
 
             if (isset($request->tests) && $request->tests !== null) {
                 $tests = [];
                 foreach ($request->input('tests') as $test) {
+                    $existingTest = $existingTests->get($test['test_id_fk'] ?? null);
                     $tests[] = [
                         'invoice_id_fk' => $invoice->id,
                         'test_id_fk' => $test['test_id_fk'] ?? null,
@@ -2698,9 +2702,14 @@ class InvoiceController extends Controller
                         'to_lab_id_fk' => $test['to_lab_id_fk'] ?? null,
                         'is_sample_received' => $test['is_sample_received'] ?? false,
                         'questions' => $test['questions'] ?? null,
+                        'content' => $existingTest ? $existingTest->content : ($test['content'] ?? null),
+                        'sub_tests' => $existingTest ? $existingTest->sub_tests : ($test['sub_tests'] ?? null),
+                        'is_special_test' => $existingTest ? $existingTest->is_special_test : ($test['is_special_test'] ?? false),
+                        'last_result_data' => $existingTest ? $existingTest->last_result_data : ($test['last_result_data'] ?? null),
+                        'result_status_text' => $test['result_status_text'] ?? $existingTest?->result_status_text,
                         'result' => $test['result'] ?? null,
-                        'last_result' => $test['last_result'] ?? null,
-                        'is_done' => $test['is_done'] ?? false,
+                        'last_result' => $test['last_result'] ?? $existingTest?->last_result,
+                        'is_done' => $test['is_done'] ?? $existingTest?->is_done ?? false,
                         'comment' => $test['comment'] ?? null,
                         'result_status_id_fk' => $test['result_status_id_fk'] ?? null,
                     ];
