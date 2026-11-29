@@ -37,9 +37,11 @@
                 </div>
                 <div class="flex-1 min-w-0">
                   <p class="text-sm font-semibold text-slate-800 truncate">{{ responseData.name }}</p>
-                  <p class="text-xs text-slate-500">
-                    <span v-if="responseData.phone">{{ responseData.phone }}</span>
-                    <span v-if="responseData.code" class="ms-2">• {{ responseData.code }}</span>
+                  <p class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500">
+                    <bdi v-if="responseData.phone || responseData.phone_number" dir="ltr">{{ responseData.phone || responseData.phone_number }}</bdi>
+                    <span>{{ t('age') }}: {{ patientAgeLabel(responseData) }}</span>
+                    <span>{{ t('gender') }}: {{ patientGenderLabel(responseData) }}</span>
+                    <bdi v-if="responseData.code">{{ responseData.code }}</bdi>
                   </p>
                 </div>
                 <button type="button" @click="clearPatientSelection()" :aria-label="t('clear_patient') || 'إلغاء اختيار المريض'" class="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors cursor-pointer focus:outline-none focus:ring-4 focus:ring-red-200 min-w-[36px] min-h-[36px]">
@@ -82,10 +84,11 @@
                         </div>
                         <div class="flex-1 min-w-0">
                           <p class="text-sm font-medium text-slate-800 truncate">{{ p.name }}</p>
-                          <p class="text-xs text-slate-500">
-                            <span v-if="p.phone">{{ p.phone }}</span>
-                            <span v-if="p.age" class="ms-2">• {{ p.age }} {{ p.gender || '' }}</span>
-                            <span v-if="p.code" class="ms-2">• {{ p.code }}</span>
+                          <p class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500">
+                            <bdi v-if="p.phone || p.phone_number" dir="ltr">{{ p.phone || p.phone_number }}</bdi>
+                            <span>{{ t('age') }}: {{ patientAgeLabel(p) }}</span>
+                            <span>{{ t('gender') }}: {{ patientGenderLabel(p) }}</span>
+                            <bdi v-if="p.code">{{ p.code }}</bdi>
                           </p>
                         </div>
                       </div>
@@ -1027,6 +1030,17 @@ export default {
       } else {
         this.errorMessage = "";
       }
+    },
+    patientAgeLabel(patient) {
+      if (patient.age === null || patient.age === undefined || patient.age === '') return '—';
+      const unit = patient.age_unit || this.patientStore.AgeUnits.find(u => String(u.value) === String(patient.age_unit_id_fk))?.label || '';
+      const label = this.lang === 'en' ? unit : ({ Years: 'سنة', Months: 'شهر', Days: 'يوم', Hours: 'ساعة' }[unit] || unit);
+      return `${patient.age} ${label}`.trim();
+    },
+    patientGenderLabel(patient) {
+      const gender = patient.gender || this.patientGenders.find(g => String(g.value) === String(patient.gender_type_id_fk ?? patient.gender_id_fk))?.label;
+      if (!gender) return '—';
+      return this.lang === 'en' ? gender : ({ male: 'ذكر', female: 'أنثى' }[String(gender).toLowerCase()] || gender);
     },
     searchPatientByName(v) {
       if (v && v.trim().length > 0) {
