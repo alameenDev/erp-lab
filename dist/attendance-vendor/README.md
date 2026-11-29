@@ -1,0 +1,3 @@
+Leaflet 1.9.4, source commit d15112c9e8ac339f0f74f563959d0423d291308d at https://github.com/Leaflet/Leaflet, BSD-2-Clause. src/Leaflet.js bundled unchanged with esbuild into an IIFE named L, minified. CSS distributed unmodified; markers use circleMarker and no icon image assets.
+jsQR, source commit 8e6a036beafa7053dd44b1b76ac578d22b1b3311 at https://github.com/cozmo/jsQR, Apache-2.0. dist/jsQR.js copied unchanged.
+No third-party scripts are fetched at runtime. Map tiles are requested from OpenStreetMap only after the manager opens the picker. Attribution is always displayed. Camera images are decoded locally and never uploaded.
