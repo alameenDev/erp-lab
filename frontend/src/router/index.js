@@ -15,6 +15,7 @@ const router = createRouter({
                },
                meta: { requiresAuth: true },
                children: [
+                    { path:'/super-admin/attendance', name:'attendance-platform', component:()=>import('@/views/attendance/PlatformAttendance.vue'), meta:{title:'إتاحة نظام الحضور | Digital Lab'} },
                     { path: '/super-admin/owners', name: 'owner-accounts', component: () => import('@/views/super-admin/owners.vue'), meta: { title: 'حسابات المالكين | Digital Lab' } },
                     { path: '/access-denied', name: 'access-denied', component: () => import('@/views/errors/AccessDenied.vue'), meta: { title: 'صلاحيات الوصول | Digital Lab' } },
                     {path: "/printer-settings", name: "printer-settings", component: () => import("@/views/lab-settings/LocalPrinterSettings.vue"), meta: {title: "الطابعات لهذا الجهاز | Digital Lab"}},

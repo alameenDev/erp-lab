@@ -15,7 +15,11 @@ test('restricted and empty roles never fall back to a forbidden dashboard', () =
   assert.equal(landingPage(staff, ['patients view']), '/patients');
   assert.equal(landingPage(staff, ['invoices view']), '/invoices');
   assert.equal(landingPage(staff, ['packages view']), '/packages');
-  assert.equal(landingPage(staff, []), '/access-denied');
+  assert.equal(landingPage(staff, []), '/employee-portal/');
+  assert.equal(canAccessPage('/attendance', staff, []), false);
+  assert.equal(canAccessPage('/employee-portal/', staff, []), true);
+  for (const role_id of [1, 3, 5]) assert.equal(canAccessPage('/employee-portal/', {role_id}, []), false);
+  assert.equal(canAccessPage('/employee-portal/', {...staff, owner_portal_only:true}, []), false);
   assert.equal(canAccessPage('/dashboard', staff, ['patients view']), false);
 });
 test('account type, portal isolation and unknown routes fail closed', () => {

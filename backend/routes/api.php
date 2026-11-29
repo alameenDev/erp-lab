@@ -154,10 +154,10 @@ Route::group(['middleware' => ['auth:sanctum', \App\Http\Middleware\EnsureActive
             Route::post('requests/{id}/decision',[$c,'decide'])->whereNumber('id');
         });
     }
-    Route::prefix('attendance/me')->middleware('throttle:30,1')->group(function () {
+    Route::prefix('attendance/me')->middleware('throttle:30,1,attendance-self')->group(function () {
         $c = \App\Http\Controllers\AttendanceController::class;
         Route::get('/',[$c,'me']); Route::post('consent',[$c,'consent']);
-        Route::post('challenge',[$c,'challenge'])->middleware('throttle:10,1'); Route::post('verify',[$c,'verify']);
+        Route::post('challenge',[$c,'challenge'])->middleware('throttle:10,1,attendance-challenge'); Route::post('verify',[$c,'verify']);
         Route::get('history',[$c,'history']); Route::post('requests',[$c,'correction']);
     });
     Route::get('super-admin/owners', [\App\Http\Controllers\OwnerAccountController::class, 'index']);

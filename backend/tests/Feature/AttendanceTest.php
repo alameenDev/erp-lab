@@ -10,7 +10,7 @@ use Tests\TestCase;
 class AttendanceTest extends TestCase {
  use DatabaseMigrations;
  private User $lab; private User $staff; private int $assignment; private int $location; private int $shift; private mixed $key; private string $credential;
- protected function setUp(): void {parent::setUp();$this->seed(ReferenceDataSeeder::class);config(['attendance.origin'=>'https://attendance.example.test']);$this->travelTo(Carbon::parse('2026-11-29 09:15:00','Asia/Baghdad')->utc());$this->lab=User::create(['name'=>'HR lab','email'=>'hrlab@example.test','password'=>'test-password-123','role_id'=>2,'status'=>1]);$this->staff=User::create(['name'=>'Employee','email'=>'hrstaff@example.test','password'=>'test-password-123','role_id'=>4,'creator_id'=>$this->lab->id,'status'=>1]);
+ protected function setUp(): void {parent::setUp();\Illuminate\Support\Facades\Cache::flush();$this->seed(ReferenceDataSeeder::class);config(['attendance.origin'=>'https://attendance.example.test']);$this->travelTo(Carbon::parse('2026-11-29 09:15:00','Asia/Baghdad')->utc());$this->lab=User::create(['name'=>'HR lab','email'=>'hrlab@example.test','password'=>'test-password-123','role_id'=>2,'status'=>1]);$this->staff=User::create(['name'=>'Employee','email'=>'hrstaff@example.test','password'=>'test-password-123','role_id'=>4,'creator_id'=>$this->lab->id,'status'=>1]);
  DB::table('attendance_settings')->insert(['lab_id'=>$this->lab->id,'available'=>true,'enabled'=>true,'privacy_notice'=>'Attendance location consent test policy','retention_days'=>365]);
  $this->location=DB::table('attendance_locations')->insertGetId(['lab_id'=>$this->lab->id,'name'=>'Branch','latitude'=>33.3,'longitude'=>44.4,'radius'=>100,'max_accuracy'=>30]);
  $this->shift=DB::table('work_shifts')->insertGetId(['lab_id'=>$this->lab->id,'name'=>'Morning','starts_at'=>'09:00','ends_at'=>'17:00','weekdays'=>'[0,1,2,3,4,5,6]','grace_minutes'=>10,'break_minutes'=>30]);
@@ -50,4 +50,27 @@ class AttendanceTest extends TestCase {
   $this->actingAs($this->lab);$this->postJson('/api/attendance/admin/assignments',['user_id'=>$this->staff->id,'shift_id'=>$this->shift,'location_id'=>$this->location,'starts_on'=>'2026-11-29'])->assertStatus(422);
   $this->getJson('/api/attendance/admin/report?from=2026-11-29&to=2026-11-29&export=1&format=json')->assertOk();$this->assertDatabaseHas('attendance_audit_logs',['action'=>'export']);$this->actingAs($this->staff);$this->getJson('/api/attendance/admin/report?from=2026-11-29&to=2026-11-29&export=1')->assertForbidden();
  }
+ public function test_device_reset_on_rest_day_requires_another_approver_and_revokes_credentials(): void {
+  $this->register();DB::table('work_shifts')->where('id',$this->shift)->update(['weekdays'=>'[1]']);
+  $r=$this->postJson('/api/attendance/me/requests',['assignment_id'=>$this->assignment,'date'=>'2026-11-29','kind'=>'reset','reason'=>'تغيير الهاتف بعد فقدان الهاتف السابق'])->assertOk();
+  $this->staff->givePermissionTo('attendance approve');
+  $this->postJson('/api/attendance/admin/requests/'.$r->json('id').'/decision',['status'=>'approved','reason'=>'اعتماد الطلب الشخصي'])->assertForbidden();
+  $this->actingAs($this->lab);$this->postJson('/api/attendance/admin/requests/'.$r->json('id').'/decision',['status'=>'approved','reason'=>'تم التحقق من هوية الموظف'])->assertOk();
+  $this->assertNotNull(DB::table('attendance_credentials')->first()->revoked_at);
+ }
+ public function test_owner_requires_linked_lab_and_expired_history_is_not_reported_as_absence(): void {
+  $owner=User::create(['name'=>'Owner','email'=>'hrowner@example.test','password'=>'password','role_id'=>4,'owner_portal_only'=>true,'status'=>1]);
+  $this->actingAs($owner);$this->getJson('/api/owner-portal/attendance?lab_id='.$this->lab->id)->assertNotFound();
+  DB::table('owner_labs')->insert(['owner_id'=>$owner->id,'lab_id'=>$this->lab->id]);
+  $this->getJson('/api/owner-portal/attendance?lab_id='.$this->lab->id)->assertOk();
+  $this->getJson('/api/owner-portal/attendance/report?lab_id='.$this->lab->id.'&from=2025-01-01&to=2025-01-02')->assertStatus(422);
+ }
+ public function test_excel_keeps_worked_late_and_early_minutes_in_their_named_columns(): void {
+  $this->register();$this->postJson('/api/attendance/me/verify',$this->assertion($this->challenge('in')))->assertOk();
+  $this->travelTo(Carbon::parse('2026-11-29 17:30','Asia/Baghdad')->utc());$this->postJson('/api/attendance/me/verify',$this->assertion($this->challenge('out'),2))->assertOk();
+  $this->actingAs($this->lab);$response=$this->get('/api/attendance/admin/report?from=2026-11-29&to=2026-11-29&export=1')->assertOk();
+  $path=tempnam(sys_get_temp_dir(),'attendance');
+  try{file_put_contents($path,$response->streamedContent());$sheet=\PhpOffice\PhpSpreadsheet\IOFactory::load($path)->getActiveSheet();$this->assertSame('465',$sheet->getCell('H2')->getValue());$this->assertSame('5',$sheet->getCell('I2')->getValue());$this->assertSame('0',$sheet->getCell('J2')->getValue());$this->assertSame('30',$sheet->getCell('K2')->getValue());}finally{unlink($path);}
+ }
+
 }

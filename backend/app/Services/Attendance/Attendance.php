@@ -62,6 +62,7 @@ class Attendance {
  }
  public function report(int $lab,string $from,string $to,?int $user=null,array $filters=[]): array {
   $start=Clock::parse($from,'Asia/Baghdad');$stop=Clock::parse($to,'Asia/Baghdad');abort_if($stop<$start||$start->diffInDays($stop)>31,422,'الفترة القصوى 32 يوماً.');
+  abort_if($start<Clock::now('Asia/Baghdad')->subDays($this->settings($lab)->retention_days)->startOfDay()->addDay(),422,'الفترة خارج مدة الاحتفاظ بالسجلات.');
   $q=DB::table('employee_shift_assignments as a')->join('users as u','u.id','=','a.user_id')->join('work_shifts as s','s.id','=','a.shift_id')->join('attendance_locations as l','l.id','=','a.location_id')->where('a.lab_id',$lab)->where('a.starts_on','<=',$to)->where(fn($q)=>$q->whereNull('a.ends_on')->orWhere('a.ends_on','>=',$from));
   if($user)$q->where('a.user_id',$user);foreach(['location_id','shift_id'] as $f)if(!empty($filters[$f]))$q->where('a.'.$f,$filters[$f]);
   $assignments=$q->select('a.*','u.name as employee','s.name as shift','l.name as location')->limit(501)->get();abort_if($assignments->count()>500,422,'ضيّق نطاق التقرير.');$rows=[];$now=Clock::now('UTC');

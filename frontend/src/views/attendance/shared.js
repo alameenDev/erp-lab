@@ -16,3 +16,5 @@ export async function authenticate(options,register=false){
  for(const key of ['attestationObject','authenticatorData','signature'])if(response[key])result[key]=encode(response[key]);return result;
 }
 export const position = () => new Promise((resolve,reject)=>navigator.geolocation ? navigator.geolocation.getCurrentPosition(p=>resolve({latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy}),()=>reject(new Error('تعذر تحديد الموقع. فعّل إذن الموقع أو أرسل طلب تصحيح.')),{enableHighAccuracy:true,maximumAge:0,timeout:20000}):reject(new Error('الموقع غير مدعوم.')));
+const scripts=new Map();
+export function loadScript(src,globalName){if(window[globalName])return Promise.resolve(window[globalName]);if(scripts.has(src))return scripts.get(src);const promise=new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=src;s.onload=()=>resolve(window[globalName]);s.onerror=()=>{scripts.delete(src);s.remove();reject(new Error('تعذر تحميل الأداة. أعد المحاولة.'));};document.head.append(s);});scripts.set(src,promise);return promise;}

@@ -136,7 +136,7 @@ onMounted(bootstrap);
       <div v-if="!me.labs.length && !loading && !error && !['notifications','app'].includes(section)" class="owner-empty"><i class="pi pi-building" aria-hidden="true"></i><h2>مختبراتك تظهر هنا</h2><p>يرجى من الأدمن الرئيسي ربط المختبرات بحسابك لبدء المتابعة.</p></div>
       <div v-else-if="loading" class="owner-skeleton" role="status" aria-label="جاري تحميل البيانات"><div></div><div></div><div></div><div></div></div>
       <template v-else-if="!error">
-        <AttendanceAdmin v-if="section === 'attendance'" :lab-id="labId" owner />
+        <AttendanceAdmin v-if="section === 'attendance'" :key="String(labId)" :lab-id="labId" owner />
         <OwnerInbox v-if="section === 'notifications'" :lab-id="labId" @read="ownerApp.refreshUnread" @archive="id => openDetail(id, 'changes')" />
         <OwnerAppSettings v-if="section === 'app'" :app="ownerApp" />
         <template v-if="section === 'overview' && report">
