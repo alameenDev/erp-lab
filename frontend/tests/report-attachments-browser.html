@@ -58,6 +58,7 @@ const app=createApp({setup(){
  settings.settings={show_test_names:true,show_categories:true,show_status:true,show_last_result:false,report_template:'classic',print_margins:{top:28,bottom:20,left:15,right:15},report_background:bg.toDataURL()};
  return()=>h('main',{class:'p-4'},[h(Editor),h('div',{id:'attachment-output'},[h(Report,{ref:report})])]);
 }});
-const router=createRouter({history:createMemoryHistory(),routes:[{path:'/fixture/:id',component:{render:()=>null}}]});
+const router=createRouter({history:createMemoryHistory(),routes:[{path:'/fixture/:id',component:{render:()=>null}},{path:'/invoices/:id/edit',name:'invoices-edit',component:{render:()=>null}}]});
+fixture.router=router;
 app.use(createPinia()).use(PrimeVue).use(router).mixin(Mixins);await router.push('/fixture/1');await router.isReady();app.mount('#app');
 </script></body></html>

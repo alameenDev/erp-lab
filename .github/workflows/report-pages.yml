@@ -72,6 +72,7 @@ jobs:
             curl -fsS http://127.0.0.1:5173/tests/report-background-browser.html > /dev/null && break
             sleep 1
           done
+          node tests/report-add-tests.browser.mjs
           node tests/report-cbc-history.browser.mjs
           node tests/report-field-visibility.browser.mjs
           node tests/report-comments.browser.mjs

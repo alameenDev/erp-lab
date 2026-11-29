@@ -133,6 +133,60 @@ class DefaultTestResultsTest extends TestCase
         $this->assertNull($request->input('tests.0.result'));
     }
 
+    public function test_adding_analyses_keeps_saved_custom_results_and_explicit_clears(): void
+    {
+        [$lab, $patient, $custom] = $this->fixture();
+        $custom->update(['is_special_test' => true, 'default_result' => null,
+            'content' => '<table><tr><td>Custom</td></tr></table>',
+            'sub_tests' => [['id' => 'field-1', 'name' => 'Count', 'value' => 'catalog default']]]);
+        $added = LabTest::create(['name' => 'Added analysis', 'lab_id_fk' => $lab->id]);
+        $group = TestGroup::create(['group_name' => 'Custom group', 'lab_id_fk' => $lab->id]);
+        $package = Package::create(['name' => 'Custom package', 'lab_id_fk' => $lab->id]);
+        $group->tests()->attach($custom->id);
+        $package->tests()->attach($custom->id);
+        $invoice = Invoice::create(['lab_id_fk' => $lab->id, 'patient_id_fk' => $patient->id]);
+        $rows = [['id' => 'field-1', 'name' => 'Count', 'value' => '0'],
+            ['id' => 'field-2', 'name' => 'Description', 'value' => 'نتيجة محفوظة']];
+        $snapshot = ['id' => $custom->id, 'test_id_fk' => $custom->id, 'name' => $custom->name,
+            'is_special_test' => true, 'content' => $custom->content, 'sub_tests' => $rows,
+            'is_done' => true, 'comment' => 'Keep this comment'];
+        $this->postJson('/api/invoices/update-result', ['id' => $invoice->id,
+            'tests' => [$snapshot],
+            'test_groups' => [['test_group_id_fk' => $group->id, 'tests' => [$snapshot]]],
+            'packages' => [['package_id_fk' => $package->id, 'tests' => [$snapshot]]],
+        ])->assertOk();
+        $before = InvoiceTestRel::where('invoice_id_fk', $invoice->id)->where('test_id_fk', $custom->id)->firstOrFail();
+        // Same payload as the invoice editor: custom fields and is_done are omitted.
+        $input = ['id' => $invoice->id, 'patient_id_fk' => $patient->id, 'total' => 0, 'sub_total' => 0,
+            'tests' => [['test_id_fk' => $custom->id, 'result' => null, 'comment' => 'Keep this comment'],
+                ['test_id_fk' => $added->id, 'result' => null]],
+            'test_groups' => [['test_group_id_fk' => $group->id, 'test_group_tests' => [$snapshot]]],
+            'packages' => [['package_id_fk' => $package->id, 'package_tests' => [$snapshot]]]];
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            $response = $this->putJson('/api/invoices/update', $input);
+            $this->assertSame(200, $response->status(), $response->getContent());
+            $after = InvoiceTestRel::where('invoice_id_fk', $invoice->id)->where('test_id_fk', $custom->id)->firstOrFail();
+            foreach (['content', 'sub_tests', 'is_special_test', 'is_done', 'comment'] as $field) {
+                $this->assertSame($before->$field, $after->$field, $field);
+            }
+            $this->assertDatabaseHas('invoice_test_rels', ['invoice_id_fk' => $invoice->id, 'test_id_fk' => $added->id]);
+            foreach (['test_groups', 'packages'] as $kind) {
+                $this->assertSame($rows, $this->items($response->json($kind.'.0.tests.0.sub_tests')));
+            }
+            $this->assertSame($rows, $this->items($response->json('tests.0.sub_tests')));
+        }
+        // Clearing a custom result in the report remains authoritative; no catalog default is restored.
+        $snapshot['sub_tests'][0]['value'] = '';
+        $snapshot['sub_tests'][1]['value'] = '';
+        $this->postJson('/api/invoices/update-result', ['id' => $invoice->id, 'tests' => [$snapshot]])->assertOk();
+        $response = $this->putJson('/api/invoices/update', $input)->assertOk();
+        $this->assertSame(['', ''], array_column($this->items($response->json('tests.0.sub_tests')), 'value'));
+        // Removing a selected analysis still removes it; preservation is scoped to this invoice's selection.
+        $input['tests'] = [['test_id_fk' => $added->id]];
+        $this->putJson('/api/invoices/update', $input)->assertOk();
+        $this->assertDatabaseMissing('invoice_test_rels', ['invoice_id_fk' => $invoice->id, 'test_id_fk' => $custom->id]);
+    }
+
     private function items(mixed $value): array
     {
         while (is_string($value)) $value = json_decode($value, true);

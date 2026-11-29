@@ -404,7 +404,9 @@
           </div>
           <button
             type="button"
+            data-add-report-tests
             @click="openInvoiceEdit"
+            :disabled="invoiceEditOpening"
             class="mt-2 px-3 py-2 rounded-lg text-sm font-semibold bg-primary-50 text-primary-700 hover:bg-primary-100 border border-primary-200 inline-flex items-center justify-center gap-2 transition-all focus:outline-none focus:ring-4 focus:ring-primary-300/40"
             :title="t('add_test')"
           >
@@ -1721,10 +1723,28 @@ const openPatientHistory = async () => {
   }
 };
 
-const openInvoiceEdit = () => {
+const invoiceEditOpening = ref(false);
+const openInvoiceEdit = async () => {
   const iid = updateResultRecord.value?.id || route.params.id;
-  if (!iid) return;
-  router.push({ name: "invoices-edit", params: { id: iid }, query: { return: "update-result" } });
+  if (!iid || invoiceEditOpening.value) return;
+  invoiceEditOpening.value = true;
+  try {
+    // Let result watchers mark the last input dirty, then finish saving before
+    // the invoice editor fetches its snapshot. Unmount saves are not awaited.
+    await nextTick();
+    clearTimeout(autoSaveTimer);
+    while (autoSaveInFlight) await new Promise(resolve => setTimeout(resolve, 80));
+    while (autoSaveDirty) {
+      clearTimeout(autoSaveTimer);
+      if (!(await runAutoSave())) throw new Error('تعذر حفظ النتائج. حاول مرة أخرى قبل إضافة التحاليل.');
+    }
+    clearTimeout(autoSaveTimer);
+    await router.push({ name: "invoices-edit", params: { id: iid }, query: { return: "update-result" } });
+  } catch (error) {
+    toast.error(error.message || 'تعذر فتح تعديل الفاتورة');
+  } finally {
+    invoiceEditOpening.value = false;
+  }
 };
 
 const patientSearch = ref("");
