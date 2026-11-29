@@ -181,7 +181,8 @@ class DefaultTestResultsTest extends TestCase
         $snapshot['sub_tests'][1]['value'] = '';
         $this->postJson('/api/invoices/update-result', ['id' => $invoice->id, 'tests' => [$snapshot]])->assertOk();
         $response = $this->putJson('/api/invoices/update', $input)->assertOk();
-        $this->assertSame(['', ''], array_column($this->items($response->json('tests.0.sub_tests')), 'value'));
+        // Laravel normalizes empty JSON strings to null before saving.
+        $this->assertSame([null, null], array_column($this->items($response->json('tests.0.sub_tests')), 'value'));
         // Removing a selected analysis still removes it; preservation is scoped to this invoice's selection.
         $input['tests'] = [['test_id_fk' => $added->id]];
         $this->putJson('/api/invoices/update', $input)->assertOk();
