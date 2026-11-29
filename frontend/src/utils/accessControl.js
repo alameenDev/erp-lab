@@ -12,6 +12,7 @@ export function permissionNames(raw = []) {
 }
 
 export const pagePermissions = {
+  '/attendance': ['attendance view','attendance manage','attendance approve','attendance export'],
   '/dashboard': ['main dashboard view', 'reports view'],
   '/patients': ['patients view'],
   '/patients/work-register': ['patients view'],
@@ -41,6 +42,8 @@ export function canAccessPage(path, user, permissions = []) {
     return path === home || path.startsWith(home + '/');
   }
   if (path.startsWith('/referral-portal') || path.startsWith('/doctor-portal')) return false;
+  if (path === '/employee-portal/') return ![1,3,5].includes(Number(user.role_id));
+  if (path === '/attendance' && Number(user.role_id) === 2) return true;
   if (path.startsWith('/super-admin')) return Number(user.role_id) === 1;
   if (['/access-denied', '/app/profile', '/printer-settings'].includes(path)) return true;
   if (path === '/invoices/create') return permissions.includes('invoices create');
@@ -56,6 +59,6 @@ export function landingPage(user, permissions = []) {
   if (user?.is_referral_partner) return user.is_doctor_portal ? '/doctor-portal' : '/referral-portal';
   if (Number(user?.role_id) === 1) return '/super-admin';
   const preferred = Number(user?.role_id) === 4 ? '/patients' : Number(user?.role_id) === 6 ? '/invoices' : '/dashboard';
-  return [preferred, ...Object.keys(pagePermissions), '/invoices/create']
+  return [preferred, ...Object.keys(pagePermissions), '/invoices/create', '/employee-portal/']
     .find(path => canAccessPage(path, user, permissions)) || '/access-denied';
 }

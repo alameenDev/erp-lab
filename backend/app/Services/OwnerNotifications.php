@@ -32,7 +32,7 @@ class OwnerNotifications
                 $query = OwnerPushSubscription::where('owner_id', $owner->id);
                 if ($device) $query->whereKey($device);
                 elseif ($kind === 'daily_summary') $query->where('daily_enabled', true);
-                else $query->where('invoice_enabled', true);
+                elseif ($kind !== 'attendance') $query->where('invoice_enabled', true);
                 foreach ($query->pluck('id') as $subscription) DB::table('owner_push_deliveries')->insertOrIgnore([
                     'notification_id' => $notice->id, 'subscription_id' => $subscription,
                     'status' => 'pending', 'attempts' => 0, 'next_attempt_at' => now(), 'created_at' => now(), 'updated_at' => now(),
@@ -123,6 +123,12 @@ class OwnerNotifications
         ];
     }
 
+    private function attendanceEnabled(OwnerNotification $notice): bool
+    {
+        $settings = app(\App\Services\Attendance\Attendance::class)->settings((int) $notice->lab_id);
+        return $settings->available && $settings->enabled && in_array($notice->data['event'] ?? '', json_decode($settings->notifications ?? '[]', true) ?: [], true);
+    }
+
     public function deliver(int $limit = 20): int
     {
         Cache::put('owner_push_worker_at', now()->toIso8601String(), now()->addDay());
@@ -148,7 +154,7 @@ class OwnerNotifications
             $eligible = $notice && $sub && $owner && $owner->status && $owner->owner_portal_only &&
                 (int) $notice->owner_id === (int) $owner->id && $notice->expires_at->isFuture() &&
                 (! $notice->lab_id || app(OwnerAccess::class)->labs($owner)->contains('id', $notice->lab_id)) &&
-                ($notice->kind === 'test' || ($notice->kind === 'daily_summary' ? $sub->daily_enabled : $sub->invoice_enabled));
+                ($notice->kind === 'test' || ($notice->kind === 'attendance' ? $this->attendanceEnabled($notice) : ($notice->kind === 'daily_summary' ? $sub->daily_enabled : $sub->invoice_enabled)));
             $status = 'cancelled';
             if ($eligible && $job->attempts <= 5) {
                 try {

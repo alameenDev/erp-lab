@@ -142,6 +142,24 @@ Route::post('device/heartbeat', [DeviceResultController::class, 'heartbeat'])
     ->middleware('throttle:120,1');
 
 Route::group(['middleware' => ['auth:sanctum', \App\Http\Middleware\EnsureActiveAccount::class, \App\Http\Middleware\RestrictOwnerPortal::class, \App\Http\Middleware\RestrictReferralPortal::class, \App\Http\Middleware\AuditActivity::class]], function (): void {
+    Route::post('super-admin/attendance/module', [\App\Http\Controllers\AttendanceController::class, 'platform']);
+    foreach (['attendance/admin', 'owner-portal/attendance'] as $prefix) {
+        Route::prefix($prefix)->middleware('throttle:60,1')->group(function () {
+            $c = \App\Http\Controllers\AttendanceController::class;
+            Route::get('/', [$c,'admin']); Route::put('settings',[$c,'settings']);
+            Route::post('locations',[$c,'location']); Route::put('locations/{id}',[$c,'location'])->whereNumber('id'); Route::post('shifts',[$c,'shift']);
+            Route::post('assignments',[$c,'assign']); Route::put('assignments/{id}/end',[$c,'endAssignment'])->whereNumber('id');
+            Route::get('locations/{id}/qr',[$c,'qr'])->whereNumber('id');
+            Route::get('report',[$c,'report']); Route::get('audit',[$c,'audit']);
+            Route::post('requests/{id}/decision',[$c,'decide'])->whereNumber('id');
+        });
+    }
+    Route::prefix('attendance/me')->middleware('throttle:30,1,attendance-self')->group(function () {
+        $c = \App\Http\Controllers\AttendanceController::class;
+        Route::get('/',[$c,'me']); Route::post('consent',[$c,'consent']);
+        Route::post('challenge',[$c,'challenge'])->middleware('throttle:10,1,attendance-challenge'); Route::post('verify',[$c,'verify']);
+        Route::get('history',[$c,'history']); Route::post('requests',[$c,'correction']);
+    });
     Route::get('super-admin/owners', [\App\Http\Controllers\OwnerAccountController::class, 'index']);
     Route::post('super-admin/owners', [\App\Http\Controllers\OwnerAccountController::class, 'store']);
     Route::put('super-admin/owners/{id}', [\App\Http\Controllers\OwnerAccountController::class, 'update'])->whereNumber('id');

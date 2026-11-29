@@ -24,7 +24,7 @@ class OwnerNotificationController extends Controller
     public function index(Request $r, OwnerNotifications $service)
     {
         $owner = $this->owner($r);
-        $r->validate(['lab_id' => 'nullable|integer|min:1', 'page' => 'nullable|integer|min:1', 'kind' => 'nullable|in:daily_summary,invoice_amount,invoice_deleted,test']);
+        $r->validate(['lab_id' => 'nullable|integer|min:1', 'page' => 'nullable|integer|min:1', 'kind' => 'nullable|in:daily_summary,invoice_amount,invoice_deleted,test,attendance']);
         $q = $service->visible($owner);
         if ($r->integer('lab_id')) { app(OwnerAccess::class)->selected($owner, $r->integer('lab_id')); $q->where('lab_id', $r->integer('lab_id')); }
         if ($r->filled('kind')) $q->where('kind', $r->kind);

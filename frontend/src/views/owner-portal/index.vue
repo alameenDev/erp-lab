@@ -1,4 +1,5 @@
 <script setup>
+import AttendanceAdmin from '@/views/attendance/AttendanceAdmin.vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { $http } from '@/plugins/axios';
@@ -29,6 +30,7 @@ const nav = [
   { key:'referrals', label:'الإحالات', icon:'pi-share-alt', subtitle:'الأطباء والمختبرات المحيلة' },
   { key:'activity', label:'حركة الموظفين', icon:'pi-history', subtitle:'سجل العمليات ومن نفّذها' },
   { key:'changes', label:'الرقابة والتعديلات', icon:'pi-shield', subtitle:'المحذوفات والتغييرات المالية والنتائج' },
+  { key:'attendance', label:'الحضور والانصراف', icon:'pi-clock', subtitle:'دوام الفريق والفروع والشفتات وطلبات المراجعة' },
   { key:'team', label:'فريق العمل', icon:'pi-users', subtitle:'إنشاء حسابات الموظفين وإدارتها' },
   { key:'notifications', label:'الإشعارات', icon:'pi-bell', subtitle:'تنبيهات الفواتير وملخصات أيام العمل' },
   { key:'app', label:'التطبيق والإشعارات', icon:'pi-mobile', subtitle:'ثبّت البوابة واضبط إشعارات جهازك' },
@@ -56,7 +58,7 @@ async function load() {
   const version = ++revision;
   loading.value = true; error.value = ''; rows.value = []; summary.value = {}; report.value = null;
   if (section.value === 'team' && !labId.value) { loading.value = false; return; }
-  if (['subscriptions','notifications','app'].includes(section.value)) { loading.value = false; return; }
+  if (['subscriptions','notifications','attendance','app'].includes(section.value)) { loading.value = false; return; }
   try {
     const endpoint = ['overview','analyses','referrals'].includes(section.value) ? 'overview' : section.value === 'results' ? 'invoices' : section.value;
     const { data } = await $http.get(`/owner-portal/${endpoint}`, { params:params() });
@@ -127,13 +129,14 @@ onMounted(bootstrap);
       <header class="owner-header"><div><p class="owner-eyebrow">DIGITAL LAB · OWNER</p><h1>{{ activeNav.label }}</h1><p>{{ activeNav.subtitle }}</p></div><div class="owner-header-actions"><button class="owner-icon-button owner-bell" @click="go('notifications')" aria-label="الإشعارات"><i class="pi pi-bell" aria-hidden="true"></i><span v-if="ownerApp.unread">{{ ownerApp.unread > 99 ? "99+" : number(ownerApp.unread) }}</span></button><button class="owner-icon-button" @click="bootstrap" :disabled="loading" aria-label="تحديث البيانات"><i class="pi pi-refresh" :class="{ 'pi-spin':loading }" aria-hidden="true"></i></button><span class="owner-avatar">{{ me.owner.name?.slice(0,1) || 'م' }}</span></div></header>
       <section v-if="section !== 'app'" class="owner-controls" aria-label="نطاق التقرير">
         <label class="owner-lab-select"><i class="pi pi-building" aria-hidden="true"></i><select v-model="labId" aria-label="المختبر"><option value="">كل مختبراتي</option><option v-for="lab in me.labs" :key="lab.id" :value="lab.id">{{ lab.name }}</option></select></label>
-        <div v-if="!['team','subscriptions','notifications','app'].includes(section)" class="owner-presets"><button @click="preset(1)" :class="{ active:range.from === today && range.to === today }">اليوم</button><button @click="preset(7)">٧ أيام</button><button @click="preset(30)">٣٠ يوماً</button></div>
-        <details v-if="!['team','subscriptions','notifications','app'].includes(section)" class="owner-date-menu"><summary><i class="pi pi-calendar" aria-hidden="true"></i> تحديد الفترة</summary><form @submit.prevent="applyRange"><label>من<input v-model="draftRange.from" type="date" :max="today" required></label><label>إلى<input v-model="draftRange.to" type="date" :min="draftRange.from" :max="today" required></label><button class="owner-primary">تطبيق</button></form></details>
+        <div v-if="!['team','subscriptions','notifications','attendance','app'].includes(section)" class="owner-presets"><button @click="preset(1)" :class="{ active:range.from === today && range.to === today }">اليوم</button><button @click="preset(7)">٧ أيام</button><button @click="preset(30)">٣٠ يوماً</button></div>
+        <details v-if="!['team','subscriptions','notifications','attendance','app'].includes(section)" class="owner-date-menu"><summary><i class="pi pi-calendar" aria-hidden="true"></i> تحديد الفترة</summary><form @submit.prevent="applyRange"><label>من<input v-model="draftRange.from" type="date" :max="today" required></label><label>إلى<input v-model="draftRange.to" type="date" :min="draftRange.from" :max="today" required></label><button class="owner-primary">تطبيق</button></form></details>
       </section>
       <div v-if="error" class="owner-error" role="alert"><i class="pi pi-exclamation-circle" aria-hidden="true"></i>{{ error }}<button @click="bootstrap">إعادة المحاولة</button></div>
       <div v-if="!me.labs.length && !loading && !error && !['notifications','app'].includes(section)" class="owner-empty"><i class="pi pi-building" aria-hidden="true"></i><h2>مختبراتك تظهر هنا</h2><p>يرجى من الأدمن الرئيسي ربط المختبرات بحسابك لبدء المتابعة.</p></div>
       <div v-else-if="loading" class="owner-skeleton" role="status" aria-label="جاري تحميل البيانات"><div></div><div></div><div></div><div></div></div>
       <template v-else-if="!error">
+        <AttendanceAdmin v-if="section === 'attendance'" :key="String(labId)" :lab-id="labId" owner />
         <OwnerInbox v-if="section === 'notifications'" :lab-id="labId" @read="ownerApp.refreshUnread" @archive="id => openDetail(id, 'changes')" />
         <OwnerAppSettings v-if="section === 'app'" :app="ownerApp" />
         <template v-if="section === 'overview' && report">

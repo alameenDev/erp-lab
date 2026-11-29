@@ -47,6 +47,7 @@ const expandedItems = ref({});
 
 // Menu configuration with groups - Medical themed icons
 const menuGroups = [
+  {groupLabel:'attendance',items:[{label:'attendance',to:'/attendance',permission:'attendance view',icon:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>'},{label:'employee_portal',to:'/employee-portal/',icon:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="8" r="4"/><path d="M4 22v-3a8 8 0 0116 0v3"/></svg>'}]},
   {
     groupLabel: "super_admin",
     items: [
@@ -59,6 +60,7 @@ const menuGroups = [
         items: [
           { label: "system_overview", to: "/super-admin", permission: "super admin dashboard" },
           { label: "lab_management", to: "/super-admin/labs", permission: "super admin labs" },
+          { label: "attendance", to: "/super-admin/attendance", permission: "super admin labs" },
           { label: "owner_accounts", to: "/super-admin/owners", permission: "super admin labs" },
           { label: "subscriptions", to: "/super-admin/subscriptions", permission: "subscriptions view" },
           { label: "system_activity_log", to: "/super-admin/activity-log", permission: "super admin activity log" },

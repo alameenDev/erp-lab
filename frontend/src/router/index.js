@@ -15,6 +15,7 @@ const router = createRouter({
                },
                meta: { requiresAuth: true },
                children: [
+                    { path:'/super-admin/attendance', name:'attendance-platform', component:()=>import('@/views/attendance/PlatformAttendance.vue'), meta:{title:'إتاحة نظام الحضور | Digital Lab'} },
                     { path: '/super-admin/owners', name: 'owner-accounts', component: () => import('@/views/super-admin/owners.vue'), meta: { title: 'حسابات المالكين | Digital Lab' } },
                     { path: '/access-denied', name: 'access-denied', component: () => import('@/views/errors/AccessDenied.vue'), meta: { title: 'صلاحيات الوصول | Digital Lab' } },
                     {path: "/printer-settings", name: "printer-settings", component: () => import("@/views/lab-settings/LocalPrinterSettings.vue"), meta: {title: "الطابعات لهذا الجهاز | Digital Lab"}},
@@ -242,8 +243,10 @@ const router = createRouter({
                     },
                ],
           },
+          { path:'/employee-portal/', name:'employee-attendance', component:()=>import('@/views/attendance/EmployeePortal.vue'), meta:{requiresAuth:true,title:'بوابة الموظف | Digital Lab'} },
+          { path:'/attendance', name:'attendance-admin', component:()=>import('@/views/attendance/AttendanceAdmin.vue'), meta:{requiresAuth:true,title:'الحضور والانصراف | Digital Lab'} },
           {
-               path: '/owner-portal/:section(overview|invoices|analyses|results|referrals|activity|changes|team|subscriptions|notifications|app)?',
+               path: '/owner-portal/:section(overview|invoices|analyses|results|referrals|activity|changes|team|subscriptions|notifications|attendance|app)?',
                name: 'owner-portal',
                component: () => import('@/views/owner-portal/index.vue'),
                meta: { requiresAuth: true, title: 'بوابة المالك | Digital Lab' },

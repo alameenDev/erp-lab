@@ -1,0 +1,90 @@
+<?php
+namespace Tests\Feature;
+use App\Models\User;
+use App\Services\Attendance\{Attendance,Identity};
+use Carbon\Carbon;
+use Database\Seeders\ReferenceDataSeeder;
+use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Support\Facades\DB;
+use Tests\TestCase;
+class AttendanceTest extends TestCase {
+ use DatabaseMigrations;
+ private User $lab; private User $staff; private int $assignment; private int $location; private int $shift; private mixed $key; private string $credential;
+ protected function setUp(): void {parent::setUp();\Illuminate\Support\Facades\Cache::flush();$this->seed(ReferenceDataSeeder::class);config(['attendance.origin'=>'https://attendance.example.test']);$this->travelTo(Carbon::parse('2026-11-29 09:15:00','Asia/Baghdad')->utc());$this->lab=User::create(['name'=>'HR lab','email'=>'hrlab@example.test','password'=>'test-password-123','role_id'=>2,'status'=>1]);$this->staff=User::create(['name'=>'Employee','email'=>'hrstaff@example.test','password'=>'test-password-123','role_id'=>4,'creator_id'=>$this->lab->id,'status'=>1]);
+ DB::table('attendance_settings')->insert(['lab_id'=>$this->lab->id,'available'=>true,'enabled'=>true,'privacy_notice'=>'Attendance location consent test policy','retention_days'=>365]);
+ $this->location=DB::table('attendance_locations')->insertGetId(['lab_id'=>$this->lab->id,'name'=>'Branch','latitude'=>33.3,'longitude'=>44.4,'radius'=>100,'max_accuracy'=>30]);
+ $this->shift=DB::table('work_shifts')->insertGetId(['lab_id'=>$this->lab->id,'name'=>'Morning','starts_at'=>'09:00','ends_at'=>'17:00','weekdays'=>'[0,1,2,3,4,5,6]','grace_minutes'=>10,'break_minutes'=>30]);
+ $this->assignment=DB::table('employee_shift_assignments')->insertGetId(['lab_id'=>$this->lab->id,'user_id'=>$this->staff->id,'location_id'=>$this->location,'shift_id'=>$this->shift,'starts_on'=>'2026-11-01','consent_hash'=>hash('sha256','Attendance location consent test policy')]);$this->actingAs($this->staff);
+ }
+ private function challenge(string $purpose,array $extra=[]): array {$r=$this->postJson('/api/attendance/me/challenge',array_merge(['assignment_id'=>$this->assignment,'purpose'=>$purpose,'date'=>'2026-11-29','latitude'=>33.3,'longitude'=>44.4,'accuracy'=>5,'password'=>'test-password-123'],$extra));$this->assertSame(200,$r->status(),$r->getContent());return $r->json();}
+ private function client(array $c,string $type,array $extra=[]): string{return json_encode(array_merge(['type'=>$type,'challenge'=>$c['options']['publicKey']['challenge'],'origin'=>'https://attendance.example.test','crossOrigin'=>false],$extra));}
+ private function register(): void {
+  $this->key=openssl_pkey_new(['private_key_type'=>OPENSSL_KEYTYPE_EC,'curve_name'=>'prime256v1']);$details=openssl_pkey_get_details($this->key);$this->credential=random_bytes(32);$c=$this->challenge('register');
+  $cose=hex2bin('a5010203262001215820').$details['ec']['x'].hex2bin('225820').$details['ec']['y'];
+  $auth=hash('sha256','attendance.example.test',true).chr(0x45).pack('N',0).str_repeat(chr(0),16).pack('n',strlen($this->credential)).$this->credential.$cose;
+  $att=hex2bin('a363666d74646e6f6e656761747453746d74a068617574684461746159').pack('n',strlen($auth)).$auth;
+  $r=$this->postJson('/api/attendance/me/verify',['challenge_id'=>$c['id'],'id'=>Identity::encode($this->credential),'clientDataJSON'=>Identity::encode($this->client($c,'webauthn.create')),'attestationObject'=>Identity::encode($att),'name'=>'Test authenticator']);$this->assertSame(200,$r->status(),$r->getContent());
+ }
+ private function assertion(array $c,int $counter=1,int $flags=5,array $clientExtra=[]): array {$client=$this->client($c,'webauthn.get',$clientExtra);$auth=hash('sha256','attendance.example.test',true).chr($flags).pack('N',$counter);openssl_sign($auth.hash('sha256',$client,true),$signature,$this->key,OPENSSL_ALGO_SHA256);return ['challenge_id'=>$c['id'],'id'=>Identity::encode($this->credential),'clientDataJSON'=>Identity::encode($client),'authenticatorData'=>Identity::encode($auth),'signature'=>Identity::encode($signature)];}
+ public function test_real_webauthn_registration_attendance_replay_and_night_shift_reporting(): void {
+  $this->register();$c=$this->challenge('in');$assertion=$this->assertion($c);$this->postJson('/api/attendance/me/verify',$assertion)->assertOk();$this->postJson('/api/attendance/me/verify',$assertion)->assertStatus(422);$this->postJson('/api/attendance/me/verify',$this->assertion($this->challenge('in'),2))->assertStatus(409);$this->assertDatabaseCount('attendance_events',1);
+  $this->travelTo(Carbon::parse('2026-11-29 17:30','Asia/Baghdad')->utc());$this->postJson('/api/attendance/me/verify',$this->assertion($this->challenge('out'),3))->assertOk();$r=$this->getJson('/api/attendance/me/history?from=2026-11-29&to=2026-11-29')->assertOk();$r->assertJsonPath('data.0.worked_minutes',465)->assertJsonPath('data.0.late_minutes',5)->assertJsonPath('data.0.overtime_minutes',30);
+  DB::table('work_shifts')->where('id',$this->shift)->update(['starts_at'=>'22:00','ends_at'=>'06:00']);$a=DB::table('employee_shift_assignments')->find($this->assignment);[$start,$end]=app(Attendance::class)->period($a,'2026-11-29');$this->assertSame('2026-11-30 06:00',$end->format('Y-m-d H:i'));$this->assertEquals(8,$start->diffInHours($end));
+ }
+ public function test_location_uncertainty_identity_failures_and_expiry_fail_closed(): void {
+  $this->register();foreach([['latitude'=>34],['accuracy'=>80],['latitude'=>33.3008,'accuracy'=>30]] as $bad)$this->postJson('/api/attendance/me/challenge',array_merge(['assignment_id'=>$this->assignment,'purpose'=>'in','date'=>'2026-11-29','latitude'=>33.3,'longitude'=>44.4,'accuracy'=>5],$bad))->assertStatus(422);
+  foreach([['flags'=>1],['origin'=>'https://evil.example.test'],['crossOrigin'=>true]] as $bad){$c=$this->challenge('in');$flags=$bad['flags']??5;unset($bad['flags']);$this->postJson('/api/attendance/me/verify',$this->assertion($c,1,$flags,$bad))->assertStatus(422);}
+  $c=$this->challenge('in');$this->travel(3)->minutes();$this->postJson('/api/attendance/me/verify',$this->assertion($c))->assertStatus(422);$this->assertDatabaseCount('attendance_events',0);
+ }
+ public function test_qr_scope_duplicate_clock_out_and_correction_audit(): void {
+  $this->register();$this->postJson('/api/attendance/me/verify',$this->assertion($this->challenge('out')))->assertStatus(422);
+  DB::table('attendance_locations')->where('id',$this->location)->update(['qr_required'=>true]);$this->postJson('/api/attendance/me/verify',$this->assertion($this->challenge('in')))->assertStatus(422);
+  $qr=app(Attendance::class)->qr($this->lab->id,$this->location);$this->postJson('/api/attendance/me/verify',$this->assertion($this->challenge('in',['qr'=>$qr])))->assertOk();
+  $original=DB::table('attendance_events')->first();$r=$this->postJson('/api/attendance/me/requests',['assignment_id'=>$this->assignment,'date'=>'2026-11-29','kind'=>'in','proposed_at'=>'2026-11-29T09:00:00+03:00','reason'=>'تصحيح وقت الحضور بسبب مشكلة الاتصال'])->assertOk();
+  $this->postJson('/api/attendance/admin/requests/'.$r->json('id').'/decision',['status'=>'approved','reason'=>'تم التحقق من الموظف'])->assertForbidden();$this->actingAs($this->lab);$this->postJson('/api/attendance/admin/requests/'.$r->json('id').'/decision',['status'=>'approved','reason'=>'تم التحقق من الموظف'])->assertOk();$this->assertSame($original->occurred_at,DB::table('attendance_events')->first()->occurred_at);$report=$this->getJson('/api/attendance/admin/report?from=2026-11-29&to=2026-11-29')->assertOk();$report->assertJsonPath('data.0.late_minutes',0);$this->assertDatabaseHas('attendance_audit_logs',['action'=>'correction_approved','actor_id'=>$this->lab->id]);
+ }
+ public function test_tenant_boundaries_disabled_service_and_no_self_approval(): void {
+  $other=User::create(['name'=>'Other','email'=>'otherhr@example.test','password'=>'password','role_id'=>2,'status'=>1]);$this->actingAs($other);$this->getJson('/api/attendance/admin?lab_id='.$this->lab->id)->assertForbidden();$this->getJson('/api/attendance/me/history?from=2026-11-29&to=2026-11-29')->assertJsonCount(0,'data');$this->postJson('/api/attendance/me/consent',['assignment_id'=>$this->assignment,'accepted'=>true])->assertNotFound();$this->actingAs($this->staff);DB::table('attendance_settings')->where('lab_id',$this->lab->id)->update(['enabled'=>false]);$this->postJson('/api/attendance/me/challenge',['assignment_id'=>$this->assignment,'purpose'=>'register','password'=>'test-password-123'])->assertForbidden();
+ }
+ public function test_assignment_overlap_and_export_are_permission_scoped(): void {
+  $this->actingAs($this->lab);$this->postJson('/api/attendance/admin/assignments',['user_id'=>$this->staff->id,'shift_id'=>$this->shift,'location_id'=>$this->location,'starts_on'=>'2026-11-29'])->assertStatus(422);
+  $this->getJson('/api/attendance/admin/report?from=2026-11-29&to=2026-11-29&export=1&format=json')->assertOk();$this->assertDatabaseHas('attendance_audit_logs',['action'=>'export']);$this->actingAs($this->staff);$this->getJson('/api/attendance/admin/report?from=2026-11-29&to=2026-11-29&export=1')->assertForbidden();
+ }
+ public function test_device_reset_on_rest_day_requires_another_approver_and_revokes_credentials(): void {
+  $this->register();DB::table('work_shifts')->where('id',$this->shift)->update(['weekdays'=>'[1]']);
+  $r=$this->postJson('/api/attendance/me/requests',['assignment_id'=>$this->assignment,'date'=>'2026-11-29','kind'=>'reset','reason'=>'تغيير الهاتف بعد فقدان الهاتف السابق'])->assertOk();
+  $this->staff->givePermissionTo('attendance approve');
+  $this->postJson('/api/attendance/admin/requests/'.$r->json('id').'/decision',['status'=>'approved','reason'=>'اعتماد الطلب الشخصي'])->assertForbidden();
+  $this->actingAs($this->lab);$this->postJson('/api/attendance/admin/requests/'.$r->json('id').'/decision',['status'=>'approved','reason'=>'تم التحقق من هوية الموظف'])->assertOk();
+  $this->assertNotNull(DB::table('attendance_credentials')->first()->revoked_at);
+ }
+ public function test_owner_requires_linked_lab_and_expired_history_is_not_reported_as_absence(): void {
+  $owner=User::create(['name'=>'Owner','email'=>'hrowner@example.test','password'=>'password','role_id'=>4,'status'=>1]);$owner->forceFill(['owner_portal_only'=>true])->save();
+  $this->actingAs($owner);$this->getJson('/api/owner-portal/attendance?lab_id='.$this->lab->id)->assertNotFound();
+  DB::table('owner_labs')->insert(['owner_id'=>$owner->id,'lab_id'=>$this->lab->id]);
+  $this->getJson('/api/owner-portal/attendance?lab_id='.$this->lab->id)->assertOk();
+  $this->getJson('/api/owner-portal/attendance/report?lab_id='.$this->lab->id.'&from=2025-01-01&to=2025-01-02')->assertStatus(422);
+ }
+ public function test_excel_keeps_worked_late_and_early_minutes_in_their_named_columns(): void {
+  $this->register();$this->postJson('/api/attendance/me/verify',$this->assertion($this->challenge('in')))->assertOk();
+  $this->travelTo(Carbon::parse('2026-11-29 17:30','Asia/Baghdad')->utc());$this->postJson('/api/attendance/me/verify',$this->assertion($this->challenge('out'),2))->assertOk();
+  $this->actingAs($this->lab);$response=$this->get('/api/attendance/admin/report?from=2026-11-29&to=2026-11-29&export=1')->assertOk();
+  $path=tempnam(sys_get_temp_dir(),'attendance');
+  try{file_put_contents($path,$response->streamedContent());$sheet=\PhpOffice\PhpSpreadsheet\IOFactory::load($path)->getActiveSheet();$this->assertSame('465',$sheet->getCell('H2')->getValue());$this->assertSame('5',$sheet->getCell('I2')->getValue());$this->assertSame('0',$sheet->getCell('J2')->getValue());$this->assertSame('30',$sheet->getCell('K2')->getValue());}finally{unlink($path);}
+ }
+
+ public function test_attendance_notifications_respect_lab_preferences_independently_of_invoice_alerts(): void {
+  $owner=User::create(['name'=>'Push owner','email'=>'hrpush@example.test','password'=>'password','role_id'=>4,'status'=>1]);$owner->forceFill(['owner_portal_only'=>true])->save();
+  DB::table('owner_labs')->insert(['owner_id'=>$owner->id,'lab_id'=>$this->lab->id]);
+  \App\Models\OwnerPushSubscription::create(['owner_id'=>$owner->id,'endpoint_hash'=>hash('sha256','attendance-test'),'subscription'=>['endpoint'=>'https://example.test/push'],'invoice_enabled'=>false,'daily_enabled'=>false]);
+  DB::table('attendance_settings')->where('lab_id',$this->lab->id)->update(['notifications'=>'["in"]']);
+  app(Attendance::class)->notify($this->lab->id,'in','test-in','سجل الموظف الحضور');
+  app(Attendance::class)->notify($this->lab->id,'out','test-out','سجل الموظف الانصراف');
+  $this->assertDatabaseCount('owner_notifications',1);$this->assertDatabaseCount('owner_push_deliveries',1);
+  $notice=\App\Models\OwnerNotification::first();$this->assertArrayNotHasKey('latitude',$notice->data);$this->assertArrayNotHasKey('longitude',$notice->data);
+  DB::table('attendance_settings')->where('lab_id',$this->lab->id)->update(['notifications'=>'[]']);
+  $this->mock(\App\Services\PortalPushTransport::class,function($mock){$mock->shouldReceive('keys')->andReturn(['publicKey'=>'test','privateKey'=>'test']);$mock->shouldNotReceive('send');});
+  app(\App\Services\OwnerNotifications::class)->deliver();$this->assertDatabaseHas('owner_push_deliveries',['status'=>'cancelled']);
+ }
+
+}
