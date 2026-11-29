@@ -137,7 +137,7 @@ class DefaultTestResultsTest extends TestCase
     {
         [$lab, $patient, $custom] = $this->fixture();
         $custom->update(['is_special_test' => true, 'default_result' => null,
-            'content' => '<table><tr><td>Custom</td></tr></table>',
+            'content' => ['html' => '<table><tr><td>Custom</td></tr></table>'],
             'sub_tests' => [['id' => 'field-1', 'name' => 'Count', 'value' => 'catalog default']]]);
         $added = LabTest::create(['name' => 'Added analysis', 'lab_id_fk' => $lab->id]);
         $group = TestGroup::create(['group_name' => 'Custom group', 'lab_id_fk' => $lab->id]);
@@ -150,11 +150,12 @@ class DefaultTestResultsTest extends TestCase
         $snapshot = ['id' => $custom->id, 'test_id_fk' => $custom->id, 'name' => $custom->name,
             'is_special_test' => true, 'content' => $custom->content, 'sub_tests' => $rows,
             'is_done' => true, 'comment' => 'Keep this comment'];
-        $this->postJson('/api/invoices/update-result', ['id' => $invoice->id,
+        $saved = $this->postJson('/api/invoices/update-result', ['id' => $invoice->id,
             'tests' => [$snapshot],
             'test_groups' => [['test_group_id_fk' => $group->id, 'tests' => [$snapshot]]],
             'packages' => [['package_id_fk' => $package->id, 'tests' => [$snapshot]]],
-        ])->assertOk();
+        ]);
+        $this->assertSame(200, $saved->status(), $saved->getContent());
         $before = InvoiceTestRel::where('invoice_id_fk', $invoice->id)->where('test_id_fk', $custom->id)->firstOrFail();
         // Same payload as the invoice editor: custom fields and is_done are omitted.
         $input = ['id' => $invoice->id, 'patient_id_fk' => $patient->id, 'total' => 0, 'sub_total' => 0,
