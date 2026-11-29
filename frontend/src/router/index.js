@@ -242,8 +242,10 @@ const router = createRouter({
                     },
                ],
           },
+          { path:'/employee-portal/', name:'employee-attendance', component:()=>import('@/views/attendance/EmployeePortal.vue'), meta:{requiresAuth:true,title:'بوابة الموظف | Digital Lab'} },
+          { path:'/attendance', name:'attendance-admin', component:()=>import('@/views/attendance/AttendanceAdmin.vue'), meta:{requiresAuth:true,title:'الحضور والانصراف | Digital Lab'} },
           {
-               path: '/owner-portal/:section(overview|invoices|analyses|results|referrals|activity|changes|team|subscriptions|notifications|app)?',
+               path: '/owner-portal/:section(overview|invoices|analyses|results|referrals|activity|changes|team|subscriptions|notifications|attendance|app)?',
                name: 'owner-portal',
                component: () => import('@/views/owner-portal/index.vue'),
                meta: { requiresAuth: true, title: 'بوابة المالك | Digital Lab' },

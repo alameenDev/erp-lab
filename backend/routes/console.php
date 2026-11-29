@@ -36,3 +36,18 @@ Artisan::command('owners:deliver-notifications {--limit=20}', function (): void 
 
 \Illuminate\Support\Facades\Schedule::command('owners:daily-summary')->everyMinute()->withoutOverlapping(30);
 \Illuminate\Support\Facades\Schedule::command('owners:deliver-notifications --limit=20')->everyMinute()->withoutOverlapping(5);
+
+Artisan::command('attendance:maintenance', function (): void {
+    $hr=app(\App\Services\Attendance\Attendance::class);
+    foreach(\Illuminate\Support\Facades\DB::table('attendance_settings')->get() as $s){
+        $cutoff=now('UTC')->subDays($s->retention_days);
+        foreach(['attendance_events','attendance_correction_requests','attendance_audit_logs'] as $table)\Illuminate\Support\Facades\DB::table($table)->where('lab_id',$s->lab_id)->where('created_at','<',$cutoff)->delete();
+        \Illuminate\Support\Facades\DB::table('attendance_credentials')->where('lab_id',$s->lab_id)->whereNotNull('revoked_at')->where('revoked_at','<',$cutoff)->delete();
+        if(!$s->enabled||!$s->available||!in_array('absent',json_decode($s->notifications??'[]',true)?:[],true))continue;
+        $today=\Carbon\CarbonImmutable::now('Asia/Baghdad');
+        foreach($hr->report($s->lab_id,$today->subDay()->toDateString(),$today->toDateString())['data'] as $row)if($row['status']==='absent')$hr->notify($s->lab_id,'absent','absence:'.$row['assignment_id'].':'.$row['date'],$row['employee'].' لم يسجل حضوراً لشفت '.$row['date']);
+    }
+    \Illuminate\Support\Facades\DB::table('attendance_challenges')->where('expires_at','<',now()->subDay())->delete();
+    $this->info('Attendance retention and absence notifications processed.');
+})->purpose('Apply approved attendance retention and prepare idempotent absence notifications');
+\Illuminate\Support\Facades\Schedule::command('attendance:maintenance')->hourly()->withoutOverlapping(55);

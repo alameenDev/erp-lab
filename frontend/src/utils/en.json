@@ -1,4 +1,5 @@
 {
+ "attendance":"Attendance", "employee_portal":"Employee portal",
   "show_package_in_patient_portal": "Show package in the patient portal",
   "estimated_birth_date": "Estimated",
   "set_default_result": "Set as default",
