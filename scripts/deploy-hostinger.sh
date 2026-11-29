@@ -36,6 +36,20 @@ if ! find "$stage_dir/dist/assets" -type f -name '*.js' -print -quit | grep -q .
   echo 'Frontend build has no JavaScript assets.' >&2
   exit 1
 fi
+# Hostinger can disable PHP symlink(); provision the public storage link with Linux.
+storage_target="$repo_dir/backend/storage/app/public"
+storage_link="$public_dir/storage"
+if [[ ! -d "$storage_target" ]]; then
+  echo 'Missing backend public storage directory.' >&2
+  exit 1
+fi
+if [[ ! -e "$storage_link" && ! -L "$storage_link" ]]; then
+  ln -s -- "$storage_target" "$storage_link"
+fi
+if [[ "$(realpath "$storage_link")" != "$(realpath "$storage_target")" ]]; then
+  echo 'Public storage points to a different location; refusing to publish.' >&2
+  exit 1
+fi
 # Install the pinned server dependencies before publishing features that use them.
 portal_composer_bin="${COMPOSER_BIN:-$(command -v composer || true)}"
 if [[ -z "$portal_composer_bin" ]]; then
@@ -46,7 +60,7 @@ fi
 # Apply safe pending migrations before switching the public frontend.
 "$php_bin" backend/artisan migrate --force
 "$php_bin" backend/artisan migrate:status
-"$php_bin" scripts/publish-hostinger.php "$public_dir" "$site_url" "$stage_dir/dist"
+"$php_bin" -d display_errors=stderr -d error_reporting=-1 scripts/publish-hostinger.php "$public_dir" "$site_url" "$stage_dir/dist"
 cd backend
 "$php_bin" artisan config:clear
 "$php_bin" artisan portal:push-setup
