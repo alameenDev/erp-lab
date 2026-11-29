@@ -39,7 +39,7 @@ class Attendance {
  }
  public function effective(int $assignment,string $date): array {
   $events=DB::table('attendance_events')->where(['assignment_id'=>$assignment,'shift_date'=>$date])->get()->keyBy('kind');$effective=[];
-  foreach(['in','out'] as $kind){$c=DB::table('attendance_correction_requests')->where(['assignment_id'=>$assignment,'shift_date'=>$date,'kind'=>$kind,'status'=>'approved'])->orderByDesc('id')->first();$effective[$kind]=$c?->proposed_at??($events[$kind]->occurred_at??null);}
+  foreach(['in','out'] as $kind){$c=DB::table('attendance_correction_requests')->where(['assignment_id'=>$assignment,'shift_date'=>$date,'kind'=>$kind,'status'=>'approved'])->orderByDesc('reviewed_at')->orderByDesc('id')->first();$effective[$kind]=$c?->proposed_at??($events[$kind]->occurred_at??null);}
   return [$effective,$events->values()->all()];
  }
  public function record(User $user,object $a,array $context,?int $credential): object {
@@ -68,7 +68,7 @@ class Attendance {
   $assignments=$q->select('a.*','u.name as employee','s.name as shift','l.name as location')->limit(501)->get();abort_if($assignments->count()>500,422,'ضيّق نطاق التقرير.');$rows=[];$now=Clock::now('UTC');
   $shifts=DB::table('work_shifts')->where('lab_id',$lab)->get()->keyBy('id');
   $allEvents=DB::table('attendance_events')->where('lab_id',$lab)->whereBetween('shift_date',[$from,$to])->get()->groupBy(fn($e)=>$e->assignment_id.':'.$e->shift_date);
-  $corrections=DB::table('attendance_correction_requests')->where(['lab_id'=>$lab,'status'=>'approved'])->whereIn('kind',['in','out'])->whereBetween('shift_date',[$from,$to])->orderBy('id')->get()->groupBy(fn($e)=>$e->assignment_id.':'.$e->shift_date);
+  $corrections=DB::table('attendance_correction_requests')->where(['lab_id'=>$lab,'status'=>'approved'])->whereIn('kind',['in','out'])->whereBetween('shift_date',[$from,$to])->orderBy('reviewed_at')->orderBy('id')->get()->groupBy(fn($e)=>$e->assignment_id.':'.$e->shift_date);
   foreach($assignments as $a)for($day=$start;$day<=$stop;$day=$day->addDay()){
    try{[$begin,$end,$shift]=$this->period($a,$day->toDateString(),$shifts->get($a->shift_id));}catch(\Symfony\Component\HttpKernel\Exception\HttpException $e){continue;}
    $key=$a->id.':'.$day->toDateString();$events=($allEvents->get($key)??collect())->all();$times=['in'=>null,'out'=>null];foreach($events as $event)$times[$event->kind]=$event->occurred_at;foreach($corrections->get($key)??[] as $c)$times[$c->kind]=$c->proposed_at;$in=$times['in']?Clock::parse($times['in'],'UTC'):null;$out=$times['out']?Clock::parse($times['out'],'UTC'):null;

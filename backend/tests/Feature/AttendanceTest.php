@@ -59,7 +59,7 @@ class AttendanceTest extends TestCase {
   $this->assertNotNull(DB::table('attendance_credentials')->first()->revoked_at);
  }
  public function test_owner_requires_linked_lab_and_expired_history_is_not_reported_as_absence(): void {
-  $owner=User::create(['name'=>'Owner','email'=>'hrowner@example.test','password'=>'password','role_id'=>4,'owner_portal_only'=>true,'status'=>1]);
+  $owner=User::create(['name'=>'Owner','email'=>'hrowner@example.test','password'=>'password','role_id'=>4,'status'=>1]);$owner->forceFill(['owner_portal_only'=>true])->save();
   $this->actingAs($owner);$this->getJson('/api/owner-portal/attendance?lab_id='.$this->lab->id)->assertNotFound();
   DB::table('owner_labs')->insert(['owner_id'=>$owner->id,'lab_id'=>$this->lab->id]);
   $this->getJson('/api/owner-portal/attendance?lab_id='.$this->lab->id)->assertOk();
@@ -71,6 +71,20 @@ class AttendanceTest extends TestCase {
   $this->actingAs($this->lab);$response=$this->get('/api/attendance/admin/report?from=2026-11-29&to=2026-11-29&export=1')->assertOk();
   $path=tempnam(sys_get_temp_dir(),'attendance');
   try{file_put_contents($path,$response->streamedContent());$sheet=\PhpOffice\PhpSpreadsheet\IOFactory::load($path)->getActiveSheet();$this->assertSame('465',$sheet->getCell('H2')->getValue());$this->assertSame('5',$sheet->getCell('I2')->getValue());$this->assertSame('0',$sheet->getCell('J2')->getValue());$this->assertSame('30',$sheet->getCell('K2')->getValue());}finally{unlink($path);}
+ }
+
+ public function test_attendance_notifications_respect_lab_preferences_independently_of_invoice_alerts(): void {
+  $owner=User::create(['name'=>'Push owner','email'=>'hrpush@example.test','password'=>'password','role_id'=>4,'status'=>1]);$owner->forceFill(['owner_portal_only'=>true])->save();
+  DB::table('owner_labs')->insert(['owner_id'=>$owner->id,'lab_id'=>$this->lab->id]);
+  \App\Models\OwnerPushSubscription::create(['owner_id'=>$owner->id,'endpoint_hash'=>hash('sha256','attendance-test'),'subscription'=>['endpoint'=>'https://example.test/push'],'invoice_enabled'=>false,'daily_enabled'=>false]);
+  DB::table('attendance_settings')->where('lab_id',$this->lab->id)->update(['notifications'=>'["in"]']);
+  app(Attendance::class)->notify($this->lab->id,'in','test-in','سجل الموظف الحضور');
+  app(Attendance::class)->notify($this->lab->id,'out','test-out','سجل الموظف الانصراف');
+  $this->assertDatabaseCount('owner_notifications',1);$this->assertDatabaseCount('owner_push_deliveries',1);
+  $notice=\App\Models\OwnerNotification::first();$this->assertArrayNotHasKey('latitude',$notice->data);$this->assertArrayNotHasKey('longitude',$notice->data);
+  DB::table('attendance_settings')->where('lab_id',$this->lab->id)->update(['notifications'=>'[]']);
+  $this->mock(\App\Services\PortalPushTransport::class,function($mock){$mock->shouldReceive('keys')->andReturn(['publicKey'=>'test','privateKey'=>'test']);$mock->shouldNotReceive('send');});
+  app(\App\Services\OwnerNotifications::class)->deliver();$this->assertDatabaseHas('owner_push_deliveries',['status'=>'cancelled']);
  }
 
 }

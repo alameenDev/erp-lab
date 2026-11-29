@@ -41,7 +41,7 @@ onBeforeUnmount(() => { revision++; detailRevision++; });
 <template>
   <section>
     <div class="owner-list-heading"><div><h2>كل ما يحتاج متابعتك</h2><p class="owner-muted">إشعارات العمليات وملخصات الأيام محفوظة هنا.</p></div><button class="owner-icon-button" @click="load" aria-label="تحديث الإشعارات"><i class="pi pi-refresh" aria-hidden="true"></i></button></div>
-    <select v-model="kind" class="owner-notice-filter" aria-label="نوع الإشعار"><option value="">كل الإشعارات</option><option value="invoice_deleted">حذف الفواتير</option><option value="invoice_amount">تعديل المبالغ</option><option value="daily_summary">ملخصات الأيام</option></select>
+    <select v-model="kind" class="owner-notice-filter" aria-label="نوع الإشعار"><option value="">كل الإشعارات</option><option value="invoice_deleted">حذف الفواتير</option><option value="invoice_amount">تعديل المبالغ</option><option value="daily_summary">ملخصات الأيام</option><option value="attendance">الحضور والانصراف</option></select>
     <div v-if="error" class="owner-error" role="alert">{{ error }}<button @click="load">إعادة المحاولة</button></div>
     <p v-else-if="loading" class="owner-empty" role="status">جاري تحميل الإشعارات...</p>
     <div v-else-if="!rows.length" class="owner-empty"><i class="pi pi-bell" aria-hidden="true"></i><h3>لا توجد إشعارات بعد</h3><p>ستظهر هنا عمليات حذف الفواتير وتعديل مبالغها وملخصات أيام العمل.</p></div>
