@@ -2,7 +2,7 @@
 import PatientAgeInput from '@/components/patients/PatientAgeInput.vue';
 import PatientAdditionalInfo from '@/components/patients/PatientAdditionalInfo.vue';
 import { useAuthStore } from "@/store/modules/auth";
-import { ref, computed, watch, onMounted } from "vue";
+import { ref, computed, watch, onMounted, onUnmounted } from "vue";
 import { storeToRefs } from "pinia";
 import { usePatientsStore } from "@/store/modules/patients";
 import { useContractsStore } from "@/store/modules/contract";
@@ -53,12 +53,15 @@ const searchitemByname = (v) => {
     patientsStore.searchByname(v);
     isNameShow.value = true;
   } else {
+    patientsStore.cancelSearch();
     isNameShow.value = false;
   }
 };
+onUnmounted(() => patientsStore.cancelSearch());
 
 // Select existing patient from search — use directly without creating
 const selectPatient = (p) => {
+  patientsStore.cancelSearch();
   isNameShow.value = false;
   // Set this patient as the selected patient in the invoice
   patient.value = p;
@@ -132,6 +135,7 @@ const onPhoneInput = (e) => {
 // List editing fills the record directly, without changing the invoice patient.
 // Normalize on every opening as well as on typing and invoice selection.
 watch(dialog, (open) => {
+  if (!open) patientsStore.cancelSearch();
   if (open) {
     record.value.phone = localPatientPhone(record.value.phone || record.value.phone_number);
     errors.value.phone = '';

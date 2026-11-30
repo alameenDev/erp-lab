@@ -1,4 +1,5 @@
 <script setup>
+import SearchFeedback from "@/components/SearchFeedback.vue";
 import { selectReportItems } from "@/utils/reportItemSelection";
 import { useFastReportPrint } from '@/composables/useFastReportPrint';
 import { executeReportAction, reportActionStatusError } from "@/utils/executeReportAction";
@@ -77,6 +78,7 @@ const { contracts } = storeToRefs(contractsStore);
 
 // Local state
 const isLoading = ref(true);
+const searchPending = ref(false);
 const patientId = ref(null);
 const marginDialogVisible = ref(false);
 const showFilters = ref(false);
@@ -161,11 +163,15 @@ const buildParams = () => {
 };
 
 const fetchInvoices = async () => {
+  clearTimeout(filterTimer);
+  searchPending.value = false;
+  try {
   if (patientId.value) {
     await invoicesStore.patient_medical_records(patientId.value, { test_ids: [...filters.value.test_ids] });
   } else {
     await invoicesStore.Getinvoices(buildParams());
   }
+  } catch { /* Inline retry keeps the list mounted. */ }
 };
 
 // Methods
@@ -355,6 +361,8 @@ let filterTimer = null;
 watch(filters, () => {
   currentPage.value = 1;
   if (!patientId.value) {
+    invoicesStore.cancelListSearch();
+    searchPending.value = true;
     clearTimeout(filterTimer);
     filterTimer = setTimeout(() => {
       fetchInvoices();
@@ -364,11 +372,13 @@ watch(filters, () => {
 
 watch(() => filters.value.test_ids, () => {
   if (patientId.value) {
+    invoicesStore.cancelListSearch();
+    searchPending.value = true;
     clearTimeout(filterTimer);
     filterTimer = setTimeout(fetchInvoices, 300);
   }
 }, { deep: true });
-onUnmounted(() => clearTimeout(filterTimer));
+onUnmounted(() => { clearTimeout(filterTimer); invoicesStore.cancelListSearch(); });
 
 // Barcode scan
 const scanInput = ref("");
@@ -439,7 +449,7 @@ onMounted(async () => {
     patientId.value = route.params.patientId || route.query.patient_id || null;
     if (patientId.value) {
       // Patient mode returns all matching visits without server pagination.
-      await invoicesStore.patient_medical_records(patientId.value);
+      await fetchInvoices();
     } else {
       // Main list: server-side pagination
       await Promise.all([fetchInvoices(), authStore.havePermission('contracts view') ? contractsStore.GetRecords() : Promise.resolve()]);
@@ -583,6 +593,7 @@ onMounted(async () => {
                 class="w-full ps-12 pe-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 focus:bg-white outline-none transition-all"
               />
             </div>
+            <SearchFeedback :busy="searchPending || invoicesStore.listLoading" :error="invoicesStore.listError" @retry="fetchInvoices" />
           </div>
 
           <div class="flex flex-wrap items-center gap-3">

@@ -753,6 +753,7 @@
 </template>
 
 <script>
+import { beginLatestRequest, cancelLatestRequest } from "@/utils/latestRequest";
 import { selectedInvoiceItems, selectionOrder, nextSelectionPosition } from "@/utils/invoiceSelectionOrder";
 import { withDefaultResults } from "@/utils/defaultTestResults";
 import { mapActions, mapWritableState, mapGetters } from "pinia";
@@ -988,12 +989,15 @@ export default {
     this.$nextTick(() => this.autoGrowNotes());
   },
   beforeUnmount() {
+    cancelLatestRequest(this, 'test-search');
+    this.patientStore.cancelSearch();
     clearTimeout(this.patientNameBlurTimer);
     clearTimeout(this.searchTimeout);
     this.draftRevision++;
   },
   methods: {
     resetDraft() {
+      cancelLatestRequest(this, 'test-search');
       this.draftRevision++;
       clearTimeout(this.patientNameBlurTimer);
       clearTimeout(this.searchTimeout);
@@ -1048,7 +1052,7 @@ export default {
         this.isPatientNameDropdownShow = true;
       } else {
         this.isPatientNameDropdownShow = false;
-        this.patientStore.searchRecords = [];
+        this.patientStore.cancelSearch();
       }
     },
     onPatientNameBlur() {
@@ -1058,6 +1062,7 @@ export default {
       }, 200);
     },
     selectExistingPatient(p) {
+      this.patientStore.cancelSearch();
       if (!this.isEditMode && this.responseData?.id && String(this.responseData.id) !== String(p.id)) this.resetDraft();
       this.isPatientNameDropdownShow = false;
       this.responseData = p;
@@ -1138,28 +1143,18 @@ export default {
         return false;
       }
     },
-    async fetchTests(query) {
+    async fetchTests(query, delay = 0) {
+      const request = beginLatestRequest(this, 'test-search');
       try {
-        const { data } = await $http.get('/tests', { params: { search: query, include_groups: 1 } });
-        this.tests = Array.isArray(data) ? data : data.data || [];
+        if (delay && !await request.delay(delay)) return;
+        const { data } = await $http.get('/tests', { params: { search: query, include_groups: 1 }, signal: request.signal });
+        if (request.current()) this.tests = Array.isArray(data) ? data : data.data || [];
       } catch (error) {
-        console.error('Error fetching tests:', error);
-      }
+        if (request.current()) console.error('Error fetching tests:', error);
+      } finally { request.finish(); }
     },
-    onFilter(event) {
-      const query = event.value;
-      clearTimeout(this.searchTimeout);
-      this.searchTimeout = setTimeout(() => {
-        this.fetchTests(query);
-      }, 300);
-    },
-    onTestSearch(event) {
-      const query = event.query || '';
-      clearTimeout(this.searchTimeout);
-      this.searchTimeout = setTimeout(() => {
-        this.fetchTests(query);
-      }, 300);
-    },
+    onFilter(event) { this.fetchTests(event.value, 300); },
+    onTestSearch(event) { this.fetchTests(event.query || '', 300); },
     onTestSelect(event) {
       if (event.value) {
         this.addSelection(event.value.type === 'group' ? 'testGroup' : 'test', event.value);

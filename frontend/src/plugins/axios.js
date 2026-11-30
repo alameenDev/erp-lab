@@ -1,4 +1,5 @@
 import axios from "axios";
+import { shouldHideLoader } from '@/utils/requestFeedback';
 import { LoaderStore } from "@/store/modules/loader";
 import router from "@/router";
 import { useAuthStore } from "@/store/modules/auth";
@@ -18,42 +19,6 @@ let config = {
 
 const _axios = axios.create(config);
 
-// URLs that should NOT show the global loader (search, filter, polling, heartbeat)
-const shouldHideLoader = (url) => {
-  if (!url) return false;
-  const silentPatterns = [
-    "/user/access",
-    "/ai-options",
-    "/ai-chat", // The portal conversation owns its loading/retry UI.
-    "/owner-portal/",
-    "/accounting-reports",
-    "/search",
-    "/invoices/search-name",
-    "/invoices/search-code",
-    "/invoices/search-phone",
-    "/referrals/search",
-    "/patients/search-name",
-    "update-result?silent",
-    "/device/heartbeat",
-    "/device-results",
-    "/devices",
-    "/tests?",
-    "/result-status",
-    "/genders",
-    "/age-units",
-    "/nationalities",
-    "/titles",
-    "/answer-types",
-    "/duration-units",
-    "/result-types",
-    "/collectors",
-    "/permissions",
-    "/roles",
-    "/log/",
-  ];
-  return silentPatterns.some((p) => url.includes(p));
-};
-
 // Request interceptor
 _axios.interceptors.request.use(
   (request) => {
@@ -67,7 +32,8 @@ _axios.interceptors.request.use(
     // Loader handling — hide for search/filter/polling requests
     try {
       const loaderStore = LoaderStore();
-      if (!shouldHideLoader(request.url)) {
+      request._quietLoader = shouldHideLoader(request);
+      if (!request._quietLoader) {
         loaderStore.PushRequest(request.url);
       } else {
         loaderStore.PushHideRequest(request.url);
@@ -87,7 +53,7 @@ _axios.interceptors.request.use(
 _axios.interceptors.response.use(
   (response) => {
     const loaderStore = LoaderStore();
-    if (!shouldHideLoader(response.config.url)) {
+    if (!response.config._quietLoader) {
       loaderStore.PopRequest(response.config.url);
     } else {
       loaderStore.PopHideRequest(response.config.url);
@@ -99,7 +65,7 @@ _axios.interceptors.response.use(
     try {
       const loaderStore = LoaderStore();
       if (error.config?.url) {
-        if (!shouldHideLoader(error.config.url)) {
+        if (!error.config._quietLoader) {
           loaderStore.PopRequest(error.config.url);
         } else {
           loaderStore.PopHideRequest(error.config.url);
@@ -108,6 +74,9 @@ _axios.interceptors.response.use(
     } catch (e) {
       console.warn("Loader store error:", e);
     }
+
+    // Superseded searches are expected, not failures that need a toast or redirect.
+    if (axios.isCancel(error)) return Promise.reject(error);
 
     const status = error.response?.status;
     const isLoginRequest = ["/user/login", "/attendance/login"].some(path=>error.config?.url?.includes(path));
@@ -166,7 +135,7 @@ _axios.interceptors.response.use(
         // Keep the notification draft and its idempotency key mounted so an
         // interrupted campaign request can be retried without sending twice.
         // Owner screens also provide an inline retry and must retain their lab/date selection.
-        if (!['/learning-demo/', '/lab-notifications/', '/owner-portal/'].some(prefix => error.config?.url?.startsWith(prefix))) router.push("/error/503");
+        if (!error.config?._quietLoader && !['/learning-demo/', '/lab-notifications/', '/owner-portal/'].some(prefix => error.config?.url?.startsWith(prefix))) router.push("/error/503");
         break;
 
       default:
