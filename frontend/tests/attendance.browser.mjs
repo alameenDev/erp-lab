@@ -41,7 +41,7 @@ try{
   window.geoCalls=0;window.rejectLocation=true;Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition(ok,fail){window.geoCalls++;if(window.rejectLocation)fail({code:1});else ok({coords:{latitude:33.3,longitude:44.4,accuracy:5}});}}});
   navigator.credentials.get=async()=>({rawId:new Uint8Array([1,2,3]).buffer,response:{clientDataJSON:new ArrayBuffer(1),authenticatorData:new ArrayBuffer(1),signature:new ArrayBuffer(1)}});
   const canvas=document.createElement('canvas');canvas.width=400;canvas.height=400;const img=new Image();img.src=image;await img.decode();canvas.getContext('2d').drawImage(img,0,0);window.qrCanvas=canvas;
-  Object.defineProperty(navigator.mediaDevices,'getUserMedia',{configurable:true,value:async()=>canvas.captureStream(10)});
+  Object.defineProperty(navigator.mediaDevices,'getUserMedia',{configurable:true,value:async()=>{const stream=canvas.captureStream(10);const timer=setInterval(()=>canvas.getContext('2d').drawImage(img,0,0),80);stream.getVideoTracks()[0].addEventListener('ended',()=>clearInterval(timer));return stream;}});
  },qrImage);
  await page.setViewportSize({width:390,height:844});await page.getByRole('button',{name:'مسح QR لتسجيل الحضور'}).click();const dialog=page.getByRole('dialog',{name:'تأكيد الموقع والحضور'});await dialog.waitFor();assert.equal(await page.evaluate(()=>window.geoCalls),0);assert.equal(events,0);await page.screenshot({path:'test-results/attendance/qr-location-confirmation.png',fullPage:true});
  await dialog.getByRole('button',{name:'السماح بالموقع والمتابعة'}).click();await dialog.getByRole('alert').waitFor();assert.equal(events,0);assert.equal(await page.evaluate(()=>window.geoCalls),1);
