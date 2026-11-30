@@ -32,10 +32,10 @@ const noOverlay=async()=>assert.equal(await page.locator('#app > .fixed.inset-0'
 try{
  await mkdir('test-results/smooth-search',{recursive:true});
  await page.goto('http://127.0.0.1:5173/login');await page.locator('#app input').first().waitFor();
- await page.evaluate(async()=>{localStorage.setItem('locale','ar');const {useAuthStore}=await import('/src/store/modules/auth.js');await useAuthStore().login({email:'search@example.test',password:'test-password'});});
+ await page.evaluate(async()=>{localStorage.setItem('locale','ar');const {useAuthStore}=await import('/src/store/modules/auth.js');await useAuthStore().login({email:'search@example.test',password:'test-password'});const {LoaderStore}=await import('/src/store/modules/loader.js');window.loaderState=LoaderStore();const {useinvoicesStore}=await import('/src/store/modules/invoices.js');window.invoiceState=useinvoicesStore();});
  await navigate('/invoices');await page.getByRole('button',{name:'المريض الأصلي',exact:true}).waitFor();
- await page.waitForFunction(async()=>{const {LoaderStore}=await import('/src/store/modules/loader.js');return LoaderStore().requests.length===0;});
- const search=page.locator('input[placeholder*="/"]').first();
+ await page.waitForFunction(()=>window.loaderState.requests.length===0);
+ const search=page.getByTestId('invoice-search');
  const countBefore=requests.filter(r=>r.path==='/invoices').length;
  await search.fill('ج');await search.fill('جد');await search.fill('جديد');
  await page.getByTestId('search-feedback').getByRole('status').waitFor();
@@ -51,11 +51,11 @@ try{
  await search.fill('فشل');await page.getByTestId('search-feedback').getByRole('alert').waitFor();
  assert.equal(new URL(page.url()).pathname,'/invoices');assert.equal(await page.getByRole('button',{name:'الأحدث',exact:true}).isVisible(),true);
  failSearch=false;await page.getByTestId('search-feedback').getByRole('button',{name:'إعادة المحاولة'}).click();await page.getByRole('button',{name:'فشل',exact:true}).waitFor();
- await search.fill('فارغ');await page.waitForFunction(async()=>{const {useinvoicesStore}=await import('/src/store/modules/invoices.js');const s=useinvoicesStore();return !s.listLoading&&s.invoices.length===0;});
+ await search.fill('فارغ');await page.waitForRequest(r=>r.url().includes('/invoices?')&&new URL(r.url()).searchParams.get('patient_name')==='فارغ');await page.waitForFunction(()=>!window.invoiceState.listLoading&&window.invoiceState.invoices.length===0);
  await search.fill('');await page.getByRole('button',{name:'المريض الأصلي',exact:true}).waitFor();
  // The same quiet search applies to the medical reports page.
  await navigate('/medical_reports');await page.getByRole('button',{name:'المريض الأصلي',exact:true}).waitFor();
- const reportSearch=page.locator('input[placeholder*="/"]').first();await reportSearch.fill('تقرير جديد');
+ const reportSearch=page.getByTestId('medical-report-search');await reportSearch.waitFor();await page.waitForFunction(()=>!window.invoiceState.listLoading);await reportSearch.fill('تقرير جديد');
  await page.getByTestId('search-feedback').getByRole('status').waitFor();await noOverlay();
  assert.equal(await page.getByRole('button',{name:'المريض الأصلي',exact:true}).isVisible(),true);
  await page.getByRole('button',{name:'تقرير جديد',exact:true}).waitFor();

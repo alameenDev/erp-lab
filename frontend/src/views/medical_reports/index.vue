@@ -588,6 +588,7 @@ onMounted(async () => {
               </span>
               <input
                 v-model="filters.patient_name"
+                data-testid="medical-report-search"
                 type="text"
                 :placeholder="t('Pationt_name') + ' / ' + t('barcode') + '...'"
                 class="w-full ps-12 pe-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 focus:bg-white outline-none transition-all"
