@@ -6,6 +6,7 @@ use Carbon\CarbonImmutable as Clock;
 use Illuminate\Support\Facades\DB;
 class Attendance {
  public function lab(User $user,?int $requested,string $permission='attendance view'): int {
+  abort_if($user->attendance_portal_only,403);
   if($user->owner_portal_only){abort_unless($requested,422,'اختر مختبراً.');app(OwnerAccess::class)->selected($user,$requested);return $requested;}
   abort_if((int)$user->role_id===1,403,'سجلات الحضور متاحة لإدارة المختبر فقط.');
   $lab=app(AccountAccess::class)->tenantId($user);abort_unless(!$requested||$requested===$lab,403);
@@ -45,7 +46,7 @@ class Attendance {
  public function record(User $user,object $a,array $context,?int $credential): object {
   [$start,$end]=$this->period($a,$context['date']);$now=Clock::now('UTC');
   abort_unless($now>=$start->subHours(2)&&$now<=$end->addHours(6),422,'الوقت خارج نافذة تسجيل الشفت.');
-  [$l,$distance]=$this->location($a,$context);$qr=$l->qr_required?$this->verifyQr((int)$a->lab_id,(int)$l->id,$context['qr']??null):null;
+  [$l,$distance]=$this->location($a,$context);$qr=($l->qr_required||!empty($context['qr']))?$this->verifyQr((int)$a->lab_id,(int)$l->id,$context['qr']??null):null;
   [$times]=$this->effective($a->id,$context['date']);$kind=$context['kind'];abort_if($times[$kind],409,'تم تسجيل هذه العملية مسبقاً.');
   abort_if($kind==='out'&&!$times['in'],422,'سجل الحضور أولاً أو أرسل طلب تصحيح.');
   abort_if($kind==='out'&&Clock::parse($times['in'],'UTC')>$now,422,'وقت الانصراف غير صحيح.');
@@ -76,8 +77,8 @@ class Attendance {
    $state=$out?'finished':($in?($now>$end?'incomplete':($late?'late':'present')):($now>$end?'absent':'scheduled'));
    if(!$a->active&&!$in&&!$out)continue;
    if(!empty($filters['status'])&&$filters['status']!==$state)continue;
-   $rows[]=['assignment_id'=>$a->id,'user_id'=>$a->user_id,'employee'=>$a->employee,'location'=>$a->location,'shift'=>$a->shift,'date'=>$day->toDateString(),'starts_at'=>$begin->toIso8601String(),'ends_at'=>$end->toIso8601String(),'in'=>$in?->toIso8601String(),'out'=>$out?->toIso8601String(),'status'=>$state,'late_minutes'=>$late,'early_minutes'=>$out?max(0,(int)$out->diffInMinutes($end,false)):0,'worked_minutes'=>$in&&$out?max(0,(int)$in->diffInMinutes($out,false)-$shift->break_minutes):null,'overtime_minutes'=>$out?max(0,(int)$end->diffInMinutes($out,false)):0,'events'=>$events];
+   $rows[]=['assignment_id'=>$a->id,'user_id'=>$a->user_id,'employee'=>$a->employee,'location'=>$a->location,'shift'=>$a->shift,'date'=>$day->toDateString(),'starts_at'=>$begin->toIso8601String(),'ends_at'=>$end->toIso8601String(),'in'=>$in?->toIso8601String(),'out'=>$out?->toIso8601String(),'status'=>$state,'monthly_salary'=>(int)$a->monthly_salary,'late_deduction_mode'=>$a->late_deduction_mode,'late_deduction_rate'=>(int)$a->late_deduction_rate,'late_deduction'=>$late>0?match($a->late_deduction_mode){'per_minute'=>$late*(int)$a->late_deduction_rate,'per_shift'=>(int)$a->late_deduction_rate,default=>0}:0,'late_minutes'=>$late,'early_minutes'=>$out?max(0,(int)$out->diffInMinutes($end,false)):0,'worked_minutes'=>$in&&$out?max(0,(int)$in->diffInMinutes($out,false)-$shift->break_minutes):null,'overtime_minutes'=>$out?max(0,(int)$end->diffInMinutes($out,false)):0,'events'=>$events];
   }
-  return ['data'=>$rows,'summary'=>array_count_values(array_column($rows,'status')),'timezone'=>'Asia/Baghdad'];
+  return ['data'=>$rows,'summary'=>array_count_values(array_column($rows,'status')),'late_deduction_total'=>array_sum(array_column($rows,'late_deduction')),'timezone'=>'Asia/Baghdad'];
  }
 }

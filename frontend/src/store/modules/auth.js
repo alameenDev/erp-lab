@@ -17,7 +17,7 @@ export const useAuthStore = defineStore("auth", {
       // Replace permissions even when the new account has no grants.
       localStorage.setItem('token', data.token);
       this.applyAccess(data);
-      if (!data.user.is_referral_partner && !data.user.owner_portal_only) {
+      if (!data.user.is_referral_partner && !data.user.owner_portal_only && !data.user.attendance_portal_only) {
         try {
           const settings = useLabSettingsStore();
           await settings.GetSettings();
@@ -36,7 +36,7 @@ export const useAuthStore = defineStore("auth", {
         ...(data.user?.roles || []).flatMap(role => role.permissions || []),
         ...(data.user?.permissions || []),
       ];
-      this.setPermissions(data.user?.is_referral_partner || data.user?.owner_portal_only ? [] : effective);
+      this.setPermissions(data.user?.is_referral_partner || data.user?.owner_portal_only || data.user?.attendance_portal_only ? [] : effective);
     },
     async refreshAccess() {
       const token = localStorage.getItem('token');
@@ -63,11 +63,12 @@ export const useAuthStore = defineStore("auth", {
     },
     async logout() {
       const owner = readStoredJson('user')?.owner_portal_only;
-      if (owner) {
+      const employee = readStoredJson('user')?.attendance_portal_only;
+      if (owner || employee) {
         await bindOwnerWorker(null).catch(() => {});
         try { await $http.post('/user/logout'); } catch {}
       }
-      this.clearSession(); return router.push(owner ? '/owner-portal/login' : '/');
+      this.clearSession(); return router.push(owner ? '/owner-portal/login' : employee ? '/employee-portal/login' : '/');
     },
   },
 });

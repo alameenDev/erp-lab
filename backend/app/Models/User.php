@@ -95,6 +95,7 @@ class User extends Authenticatable
     {
         return [
             'owner_portal_only' => 'boolean',
+            'attendance_portal_only' => 'boolean',
             'referral_portal_only' => 'boolean',
             'role_id' => 'integer',
             'status' => 'integer',

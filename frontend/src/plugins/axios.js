@@ -110,7 +110,7 @@ _axios.interceptors.response.use(
     }
 
     const status = error.response?.status;
-    const isLoginRequest = error.config?.url?.includes("/user/login");
+    const isLoginRequest = ["/user/login", "/attendance/login"].some(path=>error.config?.url?.includes(path));
 
     // Handle different error codes
     switch (status) {
@@ -131,7 +131,7 @@ _axios.interceptors.response.use(
           const isPublic = publicPrefixes.some((p) => p === "/" ? path === "/" : path.startsWith(p));
           if (!isPublic) {
             // Send to /login (not /error/401) so user can re-auth and continue
-            router.push(path.startsWith("/owner-portal") ? { path:"/owner-portal/login", query:{ redirect:router.currentRoute.value.fullPath } } : "/login");
+            router.push(path.startsWith("/owner-portal") ? { path:"/owner-portal/login", query:{ redirect:router.currentRoute.value.fullPath } } : path.startsWith("/employee-portal") ? "/employee-portal/login" : "/login");
           }
         }
         break;

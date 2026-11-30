@@ -43,3 +43,10 @@ test('create and edit access are independent of viewing and unknown account role
   assert.equal(canAccessPage('/invoices/4/edit', staff, ['invoices view']), false);
   assert.equal(canAccessPage('/invoices/4/edit', staff, ['invoices edit', 'invoices view']), true);
 });
+
+test('attendance-only accounts cannot open business pages even with accidental grants',()=>{
+ const employee={...staff,attendance_portal_only:true};
+ assert.equal(landingPage(employee,['patients view']),'/employee-portal/');
+ for(const route of ['/patients','/attendance','/invoices','/owner-portal/attendance','/app/profile'])assert.equal(canAccessPage(route,employee,['patients view','attendance manage','invoices view']),false);
+ assert.equal(canAccessPage('/employee-portal/',employee,[]),true);
+});

@@ -130,6 +130,8 @@ Route::get('cultures/download-template', [CultureController::class, 'downloadTem
 Route::get('tests-questions/download-template', [PatientQuestionController::class, 'downloadTemplate']);
 Route::get('antibiotics/download-template', [AntibioticsController::class, 'downloadTemplate']);
 
+Route::post('attendance/login',[\App\Http\Controllers\AttendanceStaffController::class,'login'])->middleware('throttle:10,1,attendance-login');
+
 Route::post('device/bridge/heartbeat', [\App\Http\Controllers\BridgeResultController::class, 'check'])
     ->middleware('throttle:120,1');
 Route::post('device/bridge/results', [\App\Http\Controllers\BridgeResultController::class, 'receive'])
@@ -141,11 +143,12 @@ Route::post('device/results', [DeviceResultController::class, 'receiveResults'])
 Route::post('device/heartbeat', [DeviceResultController::class, 'heartbeat'])
     ->middleware('throttle:120,1');
 
-Route::group(['middleware' => ['auth:sanctum', \App\Http\Middleware\EnsureActiveAccount::class, \App\Http\Middleware\RestrictOwnerPortal::class, \App\Http\Middleware\RestrictReferralPortal::class, \App\Http\Middleware\AuditActivity::class]], function (): void {
+Route::group(['middleware' => ['auth:sanctum', \App\Http\Middleware\RestrictAttendancePortal::class, \App\Http\Middleware\EnsureActiveAccount::class, \App\Http\Middleware\RestrictOwnerPortal::class, \App\Http\Middleware\RestrictReferralPortal::class, \App\Http\Middleware\AuditActivity::class]], function (): void {
     Route::post('super-admin/attendance/module', [\App\Http\Controllers\AttendanceController::class, 'platform']);
     foreach (['attendance/admin', 'owner-portal/attendance'] as $prefix) {
         Route::prefix($prefix)->middleware('throttle:60,1')->group(function () {
             $c = \App\Http\Controllers\AttendanceController::class;
+            Route::post('staff',[\App\Http\Controllers\AttendanceStaffController::class,'store']); Route::put('staff/{id}',[\App\Http\Controllers\AttendanceStaffController::class,'update'])->whereNumber('id');
             Route::get('/', [$c,'admin']); Route::put('settings',[$c,'settings']);
             Route::post('locations',[$c,'location']); Route::put('locations/{id}',[$c,'location'])->whereNumber('id'); Route::post('shifts',[$c,'shift']);
             Route::post('assignments',[$c,'assign']); Route::put('assignments/{id}/end',[$c,'endAssignment'])->whereNumber('id');
