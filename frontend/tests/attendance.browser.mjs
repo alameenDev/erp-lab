@@ -38,7 +38,7 @@ try{
  await page.evaluate(async()=>{const {default:router}=await import('/src/router/index.js');await router.push('/patients');});assert.equal(new URL(page.url()).pathname,'/employee-portal/');
  const token='eyJsYWIiOjF9.'+'a'.repeat(64),qrImage=await QRCode.toDataURL(token,{width:400,margin:4});
  await page.evaluate(async image=>{
-  window.geoCalls=0;window.rejectLocation=true;Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition(ok,fail){window.geoCalls++;if(window.rejectLocation)fail({code:1});else ok({coords:{latitude:33.3,longitude:44.4,accuracy:5}});}});
+  window.geoCalls=0;window.rejectLocation=true;Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition(ok,fail){window.geoCalls++;if(window.rejectLocation)fail({code:1});else ok({coords:{latitude:33.3,longitude:44.4,accuracy:5}});}}});
   navigator.credentials.get=async()=>({rawId:new Uint8Array([1,2,3]).buffer,response:{clientDataJSON:new ArrayBuffer(1),authenticatorData:new ArrayBuffer(1),signature:new ArrayBuffer(1)}});
   const canvas=document.createElement('canvas');canvas.width=400;canvas.height=400;const img=new Image();img.src=image;await img.decode();canvas.getContext('2d').drawImage(img,0,0);window.qrCanvas=canvas;
   Object.defineProperty(navigator.mediaDevices,'getUserMedia',{configurable:true,value:async()=>canvas.captureStream(10)});

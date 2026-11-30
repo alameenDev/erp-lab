@@ -118,6 +118,8 @@ class AttendanceTest extends TestCase {
   DB::table('employee_shift_assignments')->where('id',$this->assignment)->update(['monthly_salary'=>600000,'late_deduction_mode'=>'per_minute','late_deduction_rate'=>500]);
   $this->register();$this->postJson('/api/attendance/me/verify',$this->assertion($this->challenge('in')))->assertOk();
   $this->getJson('/api/attendance/me/history?from=2026-11-29&to=2026-11-29')->assertOk()->assertJsonPath('data.0.late_minutes',5)->assertJsonPath('data.0.late_deduction',2500)->assertJsonPath('late_deduction_total',2500);
+  DB::table('employee_shift_assignments')->where('id',$this->assignment)->update(['late_deduction_mode'=>'per_shift','late_deduction_rate'=>1000]);
+  $this->getJson('/api/attendance/me/history?from=2026-11-29&to=2026-11-29')->assertOk()->assertJsonPath('data.0.late_deduction',1000);
   $id=$this->postJson('/api/attendance/me/requests',['assignment_id'=>$this->assignment,'date'=>'2026-11-29','kind'=>'in','proposed_at'=>'2026-11-29T09:05:00+03:00','reason'=>'تصحيح وقت الحضور الفعلي'])->assertOk()->json('id');
   $this->actingAs($this->lab);$this->postJson('/api/attendance/admin/requests/'.$id.'/decision',['status'=>'approved','reason'=>'تم التحقق من الحضور'])->assertOk();
   $this->getJson('/api/attendance/admin/report?from=2026-11-29&to=2026-11-29')->assertOk()->assertJsonPath('data.0.late_deduction',0)->assertJsonPath('data.0.monthly_salary',600000);
