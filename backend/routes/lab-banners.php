@@ -4,7 +4,7 @@ use App\Http\Controllers\LabBannerController;
 use App\Http\Middleware\{AuditActivity, RestrictReferralPortal};
 use Illuminate\Support\Facades\Route;
 
-Route::prefix('api/lab-banners')->middleware(['api', 'auth:sanctum', RestrictReferralPortal::class, AuditActivity::class])->group(function () {
+Route::prefix('api/lab-banners')->middleware(['api', 'auth:sanctum', \App\Http\Middleware\RestrictAttendancePortal::class, RestrictReferralPortal::class, AuditActivity::class])->group(function () {
     Route::get('active', [LabBannerController::class, 'active'])->middleware('throttle:30,1');
     Route::get('labs', [LabBannerController::class, 'labs']);
     Route::get('/', [LabBannerController::class, 'index']);

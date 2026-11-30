@@ -243,6 +243,7 @@ const router = createRouter({
                     },
                ],
           },
+          { path:'/employee-portal/login', name:'employee-login', component:()=>import('@/views/attendance/EmployeeLogin.vue'), meta:{title:'دخول موظف البصمة | Digital Lab'} },
           { path:'/employee-portal/', name:'employee-attendance', component:()=>import('@/views/attendance/EmployeePortal.vue'), meta:{requiresAuth:true,title:'بوابة الموظف | Digital Lab'} },
           { path:'/attendance', name:'attendance-admin', component:()=>import('@/views/attendance/AttendanceAdmin.vue'), meta:{requiresAuth:true,title:'الحضور والانصراف | Digital Lab'} },
           {
@@ -462,7 +463,7 @@ const router = createRouter({
 router.beforeEach(async (to) => {
      const authenticated = Boolean(localStorage.getItem('token'));
      const requiresAuth = to.matched.some(record => record.meta.requiresAuth);
-     const login = to.path.startsWith('/owner-portal') ? { path:'/owner-portal/login', query:{ redirect:to.fullPath } } : '/login';
+     const login = to.path.startsWith('/owner-portal') ? { path:'/owner-portal/login', query:{ redirect:to.fullPath } } : to.path.startsWith('/employee-portal') ? '/employee-portal/login' : '/login';
      if (requiresAuth && !authenticated) return login;
      if (!authenticated) return true;
      const auth = useAuthStore();
@@ -477,9 +478,9 @@ router.beforeEach(async (to) => {
      const user = readStoredJson('user');
      const home = landingPage(user, auth.rolePermissions);
      if (import.meta.env.VITE_DEMO_MODE && to.name === 'welcome') return true;
-     if (to.name === 'welcome' || to.name === 'login' || to.path === '/app') return home;
+     if (to.name === 'welcome' || to.name === 'login' || to.name === 'employee-login' || to.path === '/app') return home;
      if (requiresAuth && !canAccessPage(to.path, user, auth.rolePermissions)) {
-          return user?.is_referral_partner || user?.owner_portal_only ? home : '/access-denied';
+          return user?.is_referral_partner || user?.owner_portal_only || user?.attendance_portal_only ? home : '/access-denied';
      }
      return true;
 });

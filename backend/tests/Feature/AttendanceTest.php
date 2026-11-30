@@ -87,4 +87,46 @@ class AttendanceTest extends TestCase {
   app(\App\Services\OwnerNotifications::class)->deliver();$this->assertDatabaseHas('owner_push_deliveries',['status'=>'cancelled']);
  }
 
+ public function test_create_attendance_only_account_with_username_login_and_strict_api_isolation(): void {
+  $this->actingAs($this->lab);
+  $payload=['name'=>'Clock employee','username'=>'Furat.Ahmed','password'=>'clock-password-123','location_id'=>$this->location,'shift_id'=>$this->shift,'starts_on'=>'2026-11-29','monthly_salary'=>600000,'late_deduction_mode'=>'per_minute','late_deduction_rate'=>500];
+  $response=$this->postJson('/api/attendance/admin/staff',$payload)->assertCreated();$id=$response->json('id');$employee=User::findOrFail($id);
+  $this->assertTrue($employee->attendance_portal_only);$this->assertNull($employee->role_id);$this->assertSame('furat.ahmed',$employee->attendance_username);
+  $this->assertDatabaseHas('employee_shift_assignments',['user_id'=>$id,'monthly_salary'=>600000,'late_deduction_mode'=>'per_minute','late_deduction_rate'=>500]);
+  $this->assertStringNotContainsString('clock-password',json_encode(DB::table('attendance_audit_logs')->get()));
+  $this->getJson('/api/attendance/admin')->assertJsonFragment(['attendance_username'=>'furat.ahmed']);
+  $this->postJson('/api/attendance/admin/staff',$payload)->assertStatus(422);
+  \App\Models\Subscription::create(['lab_id_fk'=>$this->lab->id,'plan_name'=>'Test','status'=>'active','start_date'=>today(),'end_date'=>today()->addYear()]);
+  \Illuminate\Support\Facades\Auth::shouldUse('web');\Illuminate\Support\Facades\Auth::forgetGuards();
+  $this->postJson('/api/attendance/login',['username'=>'furat.ahmed','password'=>'wrong-password'])->assertUnauthorized();
+  $login=$this->postJson('/api/attendance/login',['username'=>'FURAT.AHMED','password'=>'clock-password-123'])->assertOk()->assertJsonPath('user.attendance_portal_only',true);
+  \Illuminate\Support\Facades\Auth::guard('web')->logout();\Illuminate\Support\Facades\Auth::forgetGuards();$this->withToken($login->json('token'));
+  $employee->givePermissionTo(['patients view','attendance manage']);
+  $this->getJson('/api/attendance/me')->assertOk();$this->getJson('/api/user/access')->assertOk();
+  $this->getJson('/api/patients')->assertForbidden();$this->getJson('/api/attendance/admin')->assertForbidden();$this->getJson('/api/lab-settings')->assertForbidden();
+ }
+ public function test_staff_creation_and_changes_are_tenant_scoped_and_password_reset_revokes_sessions(): void {
+  $this->postJson('/api/attendance/admin/staff',[])->assertForbidden();
+  $this->actingAs($this->lab);$d=['name'=>'Clock user','username'=>'clock.user','password'=>'long-password-123','location_id'=>$this->location,'shift_id'=>$this->shift,'starts_on'=>'2026-11-29','monthly_salary'=>500000,'late_deduction_mode'=>'none','late_deduction_rate'=>0];
+  $id=$this->postJson('/api/attendance/admin/staff',$d)->assertCreated()->json('id');$user=User::findOrFail($id);$user->createToken('test');
+  $other=User::create(['name'=>'Other lab','email'=>'hr-other@example.test','password'=>'password','role_id'=>2,'status'=>1]);$this->actingAs($other);
+  $this->putJson('/api/attendance/admin/staff/'.$id,['name'=>'Tamper','status'=>true])->assertNotFound();
+  $this->postJson('/api/attendance/admin/staff',$d+['lab_id'=>$this->lab->id])->assertForbidden();
+  $this->actingAs($this->lab);$this->putJson('/api/attendance/admin/staff/'.$id,['name'=>'Clock user','status'=>true,'password'=>'replacement-password'])->assertOk();$this->assertSame(0,$user->tokens()->count());$this->assertTrue(\Illuminate\Support\Facades\Hash::check('replacement-password',$user->fresh()->password));
+ }
+ public function test_deductions_use_grace_effective_results_and_assignment_terms(): void {
+  DB::table('employee_shift_assignments')->where('id',$this->assignment)->update(['monthly_salary'=>600000,'late_deduction_mode'=>'per_minute','late_deduction_rate'=>500]);
+  $this->register();$this->postJson('/api/attendance/me/verify',$this->assertion($this->challenge('in')))->assertOk();
+  $this->getJson('/api/attendance/me/history?from=2026-11-29&to=2026-11-29')->assertOk()->assertJsonPath('data.0.late_minutes',5)->assertJsonPath('data.0.late_deduction',2500)->assertJsonPath('late_deduction_total',2500);
+  DB::table('employee_shift_assignments')->where('id',$this->assignment)->update(['late_deduction_mode'=>'per_shift','late_deduction_rate'=>1000]);
+  $this->getJson('/api/attendance/me/history?from=2026-11-29&to=2026-11-29')->assertOk()->assertJsonPath('data.0.late_deduction',1000);
+  $id=$this->postJson('/api/attendance/me/requests',['assignment_id'=>$this->assignment,'date'=>'2026-11-29','kind'=>'in','proposed_at'=>'2026-11-29T09:05:00+03:00','reason'=>'تصحيح وقت الحضور الفعلي'])->assertOk()->json('id');
+  $this->actingAs($this->lab);$this->postJson('/api/attendance/admin/requests/'.$id.'/decision',['status'=>'approved','reason'=>'تم التحقق من الحضور'])->assertOk();
+  $this->getJson('/api/attendance/admin/report?from=2026-11-29&to=2026-11-29')->assertOk()->assertJsonPath('data.0.late_deduction',0)->assertJsonPath('data.0.monthly_salary',600000);
+ }
+ public function test_even_optional_scanned_qr_must_belong_to_this_branch(): void {
+  $this->register();$wrong=app(Attendance::class)->qr($this->lab->id,$this->location+100);
+  $this->postJson('/api/attendance/me/verify',$this->assertion($this->challenge('in',['qr'=>$wrong])))->assertStatus(422);$this->assertDatabaseCount('attendance_events',0);
+ }
+
 }

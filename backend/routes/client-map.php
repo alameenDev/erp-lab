@@ -8,7 +8,7 @@ Route::get('api/public/client-labs', [ClientMapLocationController::class, 'publi
     ->middleware(['api', 'throttle:60,1']);
 
 Route::prefix('api/super-admin/client-labs')
-    ->middleware(['api', 'auth:sanctum', RestrictReferralPortal::class, AuditActivity::class])
+    ->middleware(['api', 'auth:sanctum', \App\Http\Middleware\RestrictAttendancePortal::class, RestrictReferralPortal::class, AuditActivity::class])
     ->group(function () {
         Route::get('/', [ClientMapLocationController::class, 'index']);
         Route::post('/', [ClientMapLocationController::class, 'store'])->middleware('throttle:20,1');
