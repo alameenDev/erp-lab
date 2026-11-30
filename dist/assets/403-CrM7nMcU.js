@@ -1,0 +1,1 @@
+import{_ as o}from"./ErrorPage-BtopsG_T.js";import{M as r,i as t}from"./vue-vendor-DX7K34Wa.js";import"./index-DKnLkkhu.js";import"./utils-B9Lns4VQ.js";import"./pdf-libs-C5fAp-tW.js";import"./qrcode-1kl_Le-Q.js";import"./chart-CH5GMtqH.js";const u={__name:"403",setup(m){return(p,e)=>(t(),r(o,{code:"403"}))}};export{u as default};
