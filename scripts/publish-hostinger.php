@@ -75,6 +75,8 @@ RewriteCond %{DOCUMENT_ROOT}/demo/.htaccess -f
 RewriteRule ^demo(?:/|$) - [L]
 RewriteRule ^storage/.*\.(?:php[0-9]*|phtml|phar)(?:/|$) - [F,L,NC]
 RewriteRule (^|/)\.(?!well-known/) - [F,L]
+RewriteRule ^(?:backend|frontend|bridge|scripts|tests|docs|print-helper)(?:/|$) - [F,L,NC]
+RewriteRule ^(?:README\.md|SOURCE_REPLACEMENT\.md|design-qa\.md)$ - [F,L,NC]
 RewriteCond %{HTTP:Authorization} .
 RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 RewriteRule ^portal/[A-Za-z0-9]{48}/?$ index.php [L,QSA]
@@ -82,6 +84,7 @@ RewriteRule ^(?:api(?:/|$)|sanctum(?:/|$)|up/?$|result/[0-9]+/?$|invoice/[0-9]+/
 RewriteCond %{REQUEST_FILENAME} -f [OR]
 RewriteCond %{REQUEST_FILENAME} -d
 RewriteRule ^ - [L]
+RewriteRule ^assets(?:/|$) - [R=404,L]
 RewriteRule ^ index.html [L]
 </IfModule>
 APACHE);
