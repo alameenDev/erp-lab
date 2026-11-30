@@ -48,4 +48,4 @@ try{
  await page.evaluate(()=>window.rejectLocation=false);await dialog.getByRole('button',{name:'السماح بالموقع والمتابعة'}).click();await page.getByText('تم اعتماد الحضور',{exact:false}).waitFor();assert.equal(events,1);
  await page.getByRole('button',{name:'مسح QR لتسجيل الانصراف'}).click();await dialog.waitFor();assert.equal(events,1);await dialog.getByRole('button',{name:'السماح بالموقع والمتابعة'}).click();await page.getByText('تم اعتماد الانصراف',{exact:false}).waitFor();assert.equal(events,2);
  assert.deepEqual(errors,[]);console.log('PASS: checked controls, attendance-only accounts, salary terms, username login, QR decoding, location confirmation/rejection and clock-in/out, print isolation');
-}finally{await browser.close();}
+}catch(e){await page.screenshot({path:'test-results/attendance/failure.png',fullPage:true});throw e;}finally{await browser.close();}
