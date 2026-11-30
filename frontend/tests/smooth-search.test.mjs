@@ -37,3 +37,12 @@ test('independent components/channels do not cancel each other; clearing invalid
   cancelLatestRequest(first,'list');assert.equal(a.current(),false);assert.equal(b.current(),true);assert.equal(c.current(),true);
   b.finish();c.finish();
 });
+
+test('store action wrappers share the same cancellation channel', () => {
+  const state={};const firstWrapper={$state:state},secondWrapper={$state:state};
+  const old=beginLatestRequest(firstWrapper,'list');
+  cancelLatestRequest(secondWrapper,'list');
+  assert.equal(old.signal.aborted,true);
+  const current=beginLatestRequest(secondWrapper,'list');
+  old.finish();assert.equal(current.current(),true);current.finish();
+});

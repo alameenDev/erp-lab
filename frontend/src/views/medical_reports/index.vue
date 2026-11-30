@@ -166,11 +166,11 @@ const fetchInvoices = async () => {
   clearTimeout(filterTimer);
   searchPending.value = false;
   try {
-  if (patientId.value) {
-    await invoicesStore.patient_medical_records(patientId.value, { test_ids: [...filters.value.test_ids] });
-  } else {
-    await invoicesStore.Getinvoices(buildParams());
-  }
+    if (patientId.value) {
+      await invoicesStore.patient_medical_records(patientId.value, { test_ids: [...filters.value.test_ids] });
+    } else {
+      await invoicesStore.Getinvoices(buildParams());
+    }
   } catch { /* Inline retry keeps the list mounted. */ }
 };
 

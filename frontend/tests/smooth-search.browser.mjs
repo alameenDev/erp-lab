@@ -83,4 +83,4 @@ try{
  await page.evaluate(async()=>{await Promise.all([window.save,window.quiet]);});await noOverlay();
  assert.deepEqual(await page.evaluate(async()=>{const {LoaderStore}=await import('/src/store/modules/loader.js');const s=LoaderStore();return [s.requests.length,s.requestofhide.length];}),[0,0]);
  assert.deepEqual(errors,[]);console.log('PASS: smooth searches, retained rows/focus, debounce, latest results, clear, 503 retry, medical reports, lookup selection preservation, and concurrent save feedback');
-}catch(e){await page.screenshot({path:'test-results/smooth-search/failure.png',fullPage:true});throw e;}finally{await browser.close();}
+}catch(e){console.error({errors,requests:requests.filter(r=>['/invoices','/patients/search-name','/tests'].includes(r.path))});await page.screenshot({path:'test-results/smooth-search/failure.png',fullPage:true});throw e;}finally{await browser.close();}
