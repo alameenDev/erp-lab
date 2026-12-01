@@ -1,5 +1,6 @@
 <script setup>
-import { ref, computed, onMounted, watch, nextTick } from "vue";
+import SearchFeedback from "@/components/SearchFeedback.vue";
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from "vue";
 import { useRouter } from "vue-router";
 import { storeToRefs } from "pinia";
 import { useinvoicesStore } from "@/store/modules/invoices";
@@ -64,6 +65,7 @@ const { record: patientRecord, responseData } = storeToRefs(patientsStore);
 
 // Loading state
 const isLoading = ref(true);
+const searchPending = ref(false);
 
 // Filters
 const filters = ref({
@@ -137,7 +139,9 @@ const buildParams = () => {
 };
 
 const fetchInvoices = async () => {
-  await invoicesStore.Getinvoices(buildParams());
+  clearTimeout(filterTimer);
+  searchPending.value = false;
+  try { await invoicesStore.Getinvoices(buildParams()); } catch { /* Inline retry keeps the list mounted. */ }
 };
 
 // Methods
@@ -311,6 +315,8 @@ watch(
   filters,
   () => {
     currentPage.value = 1;
+    invoicesStore.cancelListSearch();
+    searchPending.value = true;
     clearTimeout(filterTimer);
     filterTimer = setTimeout(() => {
       fetchInvoices();
@@ -318,6 +324,8 @@ watch(
   },
   { deep: true }
 );
+
+onUnmounted(() => { clearTimeout(filterTimer); invoicesStore.cancelListSearch(); });
 
 // Barcode scan
 const scanInput = ref("");
@@ -534,11 +542,13 @@ onMounted(async () => {
               </span>
               <input
                 v-model="filters.patient_name"
+                data-testid="invoice-search"
                 type="text"
                 :placeholder="t('Pationt_name') + ' / ' + t('barcode') + '...'"
                 class="w-full ps-12 pe-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 focus:bg-white outline-none transition-all"
               />
             </div>
+            <SearchFeedback :busy="searchPending || invoicesStore.listLoading" :error="invoicesStore.listError" @retry="fetchInvoices" />
           </div>
 
           <!-- Action Buttons -->

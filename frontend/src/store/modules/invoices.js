@@ -1,3 +1,4 @@
+import { beginLatestRequest, cancelLatestRequest } from '@/utils/latestRequest';
 import { appendResultAttachments } from "@/utils/resultAttachments";
 import { assertPdfBlob } from "@/utils/medicalReportOutput";
 import { defineStore } from "pinia";
@@ -46,6 +47,8 @@ export const useinvoicesStore = defineStore("invoices", {
     samplesTests: [],
     attachments: [],
     searchRecords: [],
+    listLoading: false,
+    listError: "",
 
     // Patient related
     patient: [],
@@ -170,15 +173,24 @@ export const useinvoicesStore = defineStore("invoices", {
     },
 
     // CRUD Operations
+    cancelListSearch() {
+      cancelLatestRequest(this, 'invoice-list');
+      this.listLoading = false;
+      this.listError = '';
+    },
     async Getinvoices(params) {
+      const request = beginLatestRequest(this, 'invoice-list');
+      this.listLoading = true;
+      this.listError = '';
       try {
         // If no params passed, re-use last params (for post-mutation refresh)
         if (params) {
-          this.lastParams = params;
+          this.lastParams = JSON.parse(JSON.stringify(params));
         } else {
           params = this.lastParams;
         }
-        const { data } = await $http.get("/invoices", { params });
+        const { data } = await $http.get("/invoices", { params, signal: request.signal, loader: 'silent' });
+        if (!request.current()) return;
         const items = Array.isArray(data.data) ? data.data : [];
         const from = data.pagination?.from || 1;
         this.invoices = items.map((item, index) => ({
@@ -189,8 +201,12 @@ export const useinvoicesStore = defineStore("invoices", {
         this.stats = data.stats || this.stats;
         this.totalCount = data.pagination?.total || this.invoices.length;
       } catch (error) {
-        console.error("Error fetching invoices:", error);
+        if (!request.current()) return;
+        this.listError = 'search_failed';
         throw error;
+      } finally {
+        if (request.current()) this.listLoading = false;
+        request.finish();
       }
     },
 
@@ -373,13 +389,21 @@ export const useinvoicesStore = defineStore("invoices", {
     },
 
     async patient_medical_records(id, params = {}) {
+      const request = beginLatestRequest(this, 'invoice-list');
+      this.listLoading = true;
+      this.listError = '';
       try {
-        const { data } = await $http.get(`/invoices/patient-medical-records/${id}`, { params });
+        const { data } = await $http.get(`/invoices/patient-medical-records/${id}`, { params, signal: request.signal, loader: 'silent' });
+        if (!request.current()) return;
         this.invoices = data.map((item, index) => ({ ...item, index: index + 1 }));
         this.totalCount = this.invoices.length;
       } catch (error) {
-        console.error("Error fetching medical records:", error);
+        if (!request.current()) return;
+        this.listError = 'search_failed';
         throw error;
+      } finally {
+        if (request.current()) this.listLoading = false;
+        request.finish();
       }
     },
 

@@ -1,3 +1,4 @@
+import { beginLatestRequest, cancelLatestRequest } from '@/utils/latestRequest';
 import { defineStore } from "pinia";
 import { $http } from "@/plugins/axios";
 import { checkObjectParams } from "@/utils/helper";
@@ -48,6 +49,7 @@ export const usePatientsStore = defineStore("patient", {
                this.searchRecords = [];
                this.searchNameTotalCount = "";
                this.searchRequestId++;
+               cancelLatestRequest(this, 'patient-search');
           },
           resetFilter() {
                this.filter = {
@@ -57,18 +59,25 @@ export const usePatientsStore = defineStore("patient", {
                     name: null,
                };
           },
+          cancelSearch() {
+               cancelLatestRequest(this, 'patient-search');
+               this.searchRecords = [];
+               this.searchNameTotalCount = 0;
+          },
           async searchByname(name) {
-               const requestId = ++this.searchRequestId;
-               if (name) {
-                    const { data } = await $http.post(`/patients/search-name`, { name: name });
-
-                    if (requestId !== this.searchRequestId) return;
-                    this.searchRecords = data;
-
+               const request = beginLatestRequest(this, 'patient-search');
+               const query = (name || '').trim();
+               if (!query) { this.cancelSearch(); return; }
+               try {
+                    if (!await request.delay(250)) return;
+                    const { data } = await $http.post('/patients/search-name', { name: query }, { signal: request.signal });
+                    if (!request.current()) return;
+                    this.searchRecords = Array.isArray(data) ? data : [];
                     this.searchNameTotalCount = this.searchRecords.length;
-               } else {
-                    this.searchRecords = [];
-               }
+               } catch (error) {
+                    // Axios reports current failures; cancelled lookups need no notification.
+                    if (request.current()) { this.searchRecords = []; this.searchNameTotalCount = 0; }
+               } finally { request.finish(); }
           },
           async GetRecords() {
                try {
