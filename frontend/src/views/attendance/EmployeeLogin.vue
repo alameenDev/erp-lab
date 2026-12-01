@@ -1,4 +1,6 @@
 <script setup>
+import {useEmployeeApp} from './useEmployeeApp';
+useEmployeeApp();
 import {ref} from 'vue';
 import {$http} from '@/plugins/axios';
 import {useRouter} from 'vue-router';
