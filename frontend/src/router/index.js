@@ -1,3 +1,4 @@
+import { nextTick } from 'vue';
 import { ownerPortalHead } from '@/utils/ownerPortalApp';
 import { createRouter, createWebHistory } from "vue-router";
 import { canAccessPage, landingPage, readStoredJson } from "@/utils/accessControl";
@@ -487,7 +488,13 @@ router.beforeEach(async (to) => {
 
 // Update document title and meta tags after each navigation
 router.afterEach((to) => {
+     const employeePage = /^\/employee-portal(?:\/|$)/.test(to.path);
+     // Release before another portal claims its tags; acquire after old views unmount.
+     if (!employeePage) window.employeePortalHead?.(false);
      ownerPortalHead(to.path.startsWith('/owner-portal'));
+     if (employeePage) nextTick(() => {
+          if (/^\/employee-portal(?:\/|$)/.test(router.currentRoute.value.path)) window.employeePortalHead?.(true);
+     });
      const defaultTitle = "Digital Lab | المختبر الرقمي";
      const defaultDescription =
           "Digital Lab - نظام إدارة المختبرات الطبية الرقمي. Medical Laboratory Management System.";

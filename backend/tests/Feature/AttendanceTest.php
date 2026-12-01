@@ -129,4 +129,41 @@ class AttendanceTest extends TestCase {
   $this->postJson('/api/attendance/me/verify',$this->assertion($this->challenge('in',['qr'=>$wrong])))->assertStatus(422);$this->assertDatabaseCount('attendance_events',0);
  }
 
+ public function test_weekly_edits_preserve_history_and_reject_invalid_schedules(): void {
+  $this->actingAs($this->lab);$url='/api/attendance/admin/shifts/'.$this->shift;
+  $d=['name'=>'Weekly','effective_from'=>'2026-11-30','grace_minutes'=>5,'break_minutes'=>0,'weekly_schedule'=>[['day'=>1,'starts_at'=>'10:00','ends_at'=>'15:00','grace_minutes'=>3],['day'=>2,'starts_at'=>'22:00','ends_at'=>'06:00','break_minutes'=>20]]];
+  $this->putJson($url,$d)->assertOk();$a=DB::table('employee_shift_assignments')->find($this->assignment);$hr=app(Attendance::class);
+  [$start,$end,$day]=$hr->period($a,'2026-11-29');$this->assertSame('09:00',$start->format('H:i'));$this->assertSame('17:00',$end->format('H:i'));$this->assertSame('Morning',$day->name);
+  [$start,$end,$day]=$hr->period($a,'2026-11-30');$this->assertSame('10:00',$start->format('H:i'));$this->assertSame('15:00',$end->format('H:i'));$this->assertSame(3,$day->grace_minutes);
+  [$start,$end,$day]=$hr->period($a,'2026-12-01');$this->assertSame('2026-12-02 06:00',$end->format('Y-m-d H:i'));$this->assertSame(20,$day->break_minutes);
+  $this->getJson('/api/attendance/admin/report?from=2026-11-29&to=2026-12-02')->assertOk()->assertJsonCount(3,'data')->assertJsonPath('data.0.shift','Morning')->assertJsonPath('data.1.shift','Weekly');
+  $this->putJson($url,array_replace($d,['effective_from'=>'2026-11-29']))->assertStatus(422);
+  $bad=$d;$bad['weekly_schedule'][]=['day'=>3,'starts_at'=>'05:00','ends_at'=>'12:00'];$this->putJson($url,$bad)->assertStatus(422);
+  $bad=$d;$bad['weekly_schedule'][0]['ends_at']='10:00';$this->putJson($url,$bad)->assertStatus(422);
+  $bad=$d;$bad['weekly_schedule'][]=$bad['weekly_schedule'][0];$this->putJson($url,$bad)->assertStatus(422);$this->assertDatabaseCount('work_shift_versions',2);
+  $other=User::create(['name'=>'Other shift lab','email'=>'shift-other@example.test','password'=>'password','role_id'=>2,'status'=>1]);$this->actingAs($other);$this->putJson($url,$d)->assertNotFound();
+ }
+ public function test_early_deductions_use_effective_checkout_and_reach_excel(): void {
+  DB::table('employee_shift_assignments')->where('id',$this->assignment)->update(['early_deduction_mode'=>'per_minute','early_deduction_rate'=>100,'late_deduction_mode'=>'per_minute','late_deduction_rate'=>50]);
+  $this->register();$this->postJson('/api/attendance/me/verify',$this->assertion($this->challenge('in')))->assertOk();$this->travelTo(Carbon::parse('2026-11-29 16:30','Asia/Baghdad')->utc());$this->postJson('/api/attendance/me/verify',$this->assertion($this->challenge('out'),2))->assertOk();
+  $this->getJson('/api/attendance/me/history?from=2026-11-29&to=2026-11-29')->assertOk()->assertJsonPath('data.0.early_minutes',30)->assertJsonPath('data.0.early_deduction',3000)->assertJsonPath('data.0.total_deduction',3250)->assertJsonPath('deduction_total',3250);
+  $this->actingAs($this->lab);$r=$this->get('/api/attendance/admin/report?from=2026-11-29&to=2026-11-29&export=1')->assertOk();$path=tempnam(sys_get_temp_dir(),'early');try{file_put_contents($path,$r->streamedContent());$sheet=\PhpOffice\PhpSpreadsheet\IOFactory::load($path)->getActiveSheet();$this->assertSame('3000',$sheet->getCell('N2')->getValue());$this->assertSame('3250',$sheet->getCell('O2')->getValue());}finally{unlink($path);}
+  DB::table('employee_shift_assignments')->where('id',$this->assignment)->update(['early_deduction_mode'=>'per_shift','early_deduction_rate'=>1500]);$this->getJson('/api/attendance/admin/report?from=2026-11-29&to=2026-11-29')->assertJsonPath('early_deduction_total',1500);
+  $this->travelTo(Carbon::parse('2026-11-29 17:15','Asia/Baghdad')->utc());$this->actingAs($this->staff);$id=$this->postJson('/api/attendance/me/requests',['assignment_id'=>$this->assignment,'date'=>'2026-11-29','kind'=>'out','proposed_at'=>'2026-11-29T17:00:00+03:00','reason'=>'تصحيح وقت الانصراف الفعلي'])->assertOk()->json('id');$this->actingAs($this->lab);$this->postJson('/api/attendance/admin/requests/'.$id.'/decision',['status'=>'approved','reason'=>'تم التحقق من الانصراف'])->assertOk();$this->getJson('/api/attendance/admin/report?from=2026-11-29&to=2026-11-29')->assertJsonPath('data.0.early_deduction',0)->assertJsonPath('deduction_total',250);
+  $this->assertDatabaseHas('attendance_events',['assignment_id'=>$this->assignment,'kind'=>'out','occurred_at'=>'2026-11-29 13:30:00']);
+ }
+ public function test_assignment_edits_split_history_and_prevent_overlap(): void {
+  $this->actingAs($this->lab);$url='/api/attendance/admin/assignments/'.$this->assignment;$d=['user_id'=>$this->staff->id,'shift_id'=>$this->shift,'location_id'=>$this->location,'effective_from'=>'2026-11-30','ends_on'=>null,'monthly_salary'=>800000,'late_deduction_mode'=>'per_minute','late_deduction_rate'=>100,'early_deduction_mode'=>'per_shift','early_deduction_rate'=>2000];
+  $this->putJson($url,array_replace($d,['effective_from'=>'2026-11-29']))->assertStatus(422);$this->putJson($url,$d)->assertOk();$this->assertDatabaseHas('employee_shift_assignments',['id'=>$this->assignment,'ends_on'=>'2026-11-29','monthly_salary'=>0]);$next=DB::table('employee_shift_assignments')->where('id','!=',$this->assignment)->first();$this->assertSame(hash('sha256','Attendance location consent test policy'),$next->consent_hash);
+  $this->getJson('/api/attendance/admin/report?from=2026-11-29&to=2026-11-30')->assertOk()->assertJsonCount(2,'data')->assertJsonPath('data.0.monthly_salary',0)->assertJsonPath('data.1.monthly_salary',800000)->assertJsonPath('data.1.early_deduction_rate',2000);
+  $this->putJson($url,$d)->assertStatus(422);$this->putJson($url.'/end',['ends_on'=>'2026-11-30','reason'=>'تجربة تداخل التكليف'])->assertStatus(422);
+  $this->putJson('/api/attendance/admin/assignments/'.$next->id,array_replace($d,['monthly_salary'=>900000]))->assertOk();$this->assertDatabaseCount('employee_shift_assignments',2);$this->assertDatabaseHas('employee_shift_assignments',['id'=>$next->id,'monthly_salary'=>900000]);
+  $other=User::create(['name'=>'Other assignment lab','email'=>'assignment-other@example.test','password'=>'password','role_id'=>2,'status'=>1]);$this->actingAs($other);$this->putJson('/api/attendance/admin/assignments/'.$next->id,$d)->assertForbidden();
+ }
+ public function test_full_employee_edit_and_username_change_revoke_session(): void {
+  $this->actingAs($this->lab);$d=['name'=>'Profile employee','username'=>'profile.user','password'=>'long-password-123','location_id'=>$this->location,'shift_id'=>$this->shift,'starts_on'=>'2026-11-29','monthly_salary'=>500000,'late_deduction_mode'=>'none','late_deduction_rate'=>0,'early_deduction_mode'=>'per_minute','early_deduction_rate'=>100,'phone_number'=>'07701234567','address'=>'Baghdad'];$id=$this->postJson('/api/attendance/admin/staff',$d)->assertCreated()->json('id');$u=User::findOrFail($id);$u->createToken('profile');
+  $update=['name'=>'Updated employee','username'=>'Updated.User','phone_number'=>'07801234567','address'=>'New branch address','status'=>true];$this->putJson('/api/attendance/admin/staff/'.$id,$update)->assertOk();$this->assertDatabaseHas('users',['id'=>$id,'name'=>'Updated employee','attendance_username'=>'updated.user','phone_number'=>'07801234567','address'=>'New branch address']);$this->assertSame(0,$u->tokens()->count());$this->assertDatabaseHas('employee_shift_assignments',['user_id'=>$id,'early_deduction_rate'=>100]);
+  $other=$this->postJson('/api/attendance/admin/staff',array_replace($d,['username'=>'another.user']))->assertCreated()->json('id');$this->putJson('/api/attendance/admin/staff/'.$other,$update)->assertStatus(422);
+ }
+
 }

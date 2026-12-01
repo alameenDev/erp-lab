@@ -150,8 +150,8 @@ Route::group(['middleware' => ['auth:sanctum', \App\Http\Middleware\RestrictAtte
             $c = \App\Http\Controllers\AttendanceController::class;
             Route::post('staff',[\App\Http\Controllers\AttendanceStaffController::class,'store']); Route::put('staff/{id}',[\App\Http\Controllers\AttendanceStaffController::class,'update'])->whereNumber('id');
             Route::get('/', [$c,'admin']); Route::put('settings',[$c,'settings']);
-            Route::post('locations',[$c,'location']); Route::put('locations/{id}',[$c,'location'])->whereNumber('id'); Route::post('shifts',[$c,'shift']);
-            Route::post('assignments',[$c,'assign']); Route::put('assignments/{id}/end',[$c,'endAssignment'])->whereNumber('id');
+            Route::post('locations',[$c,'location']); Route::put('locations/{id}',[$c,'location'])->whereNumber('id'); Route::post('shifts',[$c,'shift']); Route::put('shifts/{id}',[$c,'shift'])->whereNumber('id');
+            Route::post('assignments',[$c,'assign']); Route::put('assignments/{id}',[$c,'assign'])->whereNumber('id'); Route::put('assignments/{id}/end',[$c,'endAssignment'])->whereNumber('id');
             Route::get('locations/{id}/qr',[$c,'qr'])->whereNumber('id');
             Route::get('report',[$c,'report']); Route::get('audit',[$c,'audit']);
             Route::post('requests/{id}/decision',[$c,'decide'])->whereNumber('id');

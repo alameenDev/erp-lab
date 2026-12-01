@@ -19,6 +19,7 @@ class Attendance {
  }
  public function period(object $a,string $date,?object $s=null): array {
   $s=$s??DB::table('work_shifts')->where(['lab_id'=>$a->lab_id,'active'=>true])->find($a->shift_id);abort_unless($s,422,'الشفت غير متاح.');
+  $s=ShiftSchedule::forDate($s,$date);
   $start=Clock::parse($date.' '.$s->starts_at,'Asia/Baghdad');$end=Clock::parse($date.' '.$s->ends_at,'Asia/Baghdad');if($end<=$start)$end=$end->addDay();
   abort_unless($date>=$a->starts_on&&(!$a->ends_on||$date<=$a->ends_on)&&in_array($start->dayOfWeek,json_decode($s->weekdays,true),true),422,'لا يوجد دوام مجدول لهذا اليوم.');
   return [$start,$end,$s];
@@ -44,7 +45,7 @@ class Attendance {
   return [$effective,$events->values()->all()];
  }
  public function record(User $user,object $a,array $context,?int $credential): object {
-  [$start,$end]=$this->period($a,$context['date']);$now=Clock::now('UTC');
+  [$start,$end,$shift]=$this->period($a,$context['date']);$now=Clock::now('UTC');
   abort_unless($now>=$start->subHours(2)&&$now<=$end->addHours(6),422,'الوقت خارج نافذة تسجيل الشفت.');
   [$l,$distance]=$this->location($a,$context);$qr=($l->qr_required||!empty($context['qr']))?$this->verifyQr((int)$a->lab_id,(int)$l->id,$context['qr']??null):null;
   [$times]=$this->effective($a->id,$context['date']);$kind=$context['kind'];abort_if($times[$kind],409,'تم تسجيل هذه العملية مسبقاً.');
@@ -54,13 +55,14 @@ class Attendance {
   $id=DB::table('attendance_events')->insertGetId(['lab_id'=>$a->lab_id,'user_id'=>$user->id,'assignment_id'=>$a->id,'shift_date'=>$context['date'],'kind'=>$kind,'occurred_at'=>$now,'latitude'=>$context['latitude'],'longitude'=>$context['longitude'],'accuracy'=>$context['accuracy'],'distance'=>round($distance,2),'credential_id'=>$credential,'qr_hash'=>$qr,'source'=>'verified','created_at'=>$now]);
   $this->audit($a->lab_id,$user->id,'attendance_'.$kind,$id,null,['kind'=>$kind,'time'=>$now->toIso8601String()]);
   $this->notify($a->lab_id,$kind,'event:'.$id,$user->name.($kind==='in'?' سجّل الحضور':' سجّل الانصراف'));
-  if($kind==='in'&&$now>$start->addMinutes(DB::table('work_shifts')->where('id',$a->shift_id)->value('grace_minutes')))$this->notify($a->lab_id,'late','late:'.$id,$user->name.' سجّل الحضور بعد فترة السماح');
+  if($kind==='in'&&$now>$start->addMinutes($shift->grace_minutes))$this->notify($a->lab_id,'late','late:'.$id,$user->name.' سجّل الحضور بعد فترة السماح');
   return DB::table('attendance_events')->find($id);
  }
  public function notify(int $lab,string $event,string $key,string $body): void {
   if(!in_array($event,json_decode($this->settings($lab)->notifications??'[]',true)?:[],true))return;
   foreach(User::where('owner_portal_only',true)->where('status',1)->whereIn('id',DB::table('owner_labs')->where('lab_id',$lab)->select('owner_id'))->get() as $owner)app(OwnerNotifications::class)->create($owner,$lab,'attendance:'.$key,'attendance','الحضور والانصراف',$body,['lab_id'=>$lab,'event'=>$event]);
  }
+ public function deduction(int $minutes,string $mode,int $rate): int {return $minutes>0?match($mode){'per_minute'=>$minutes*$rate,'per_shift'=>$rate,default=>0}:0;}
  public function report(int $lab,string $from,string $to,?int $user=null,array $filters=[]): array {
   $start=Clock::parse($from,'Asia/Baghdad');$stop=Clock::parse($to,'Asia/Baghdad');abort_if($stop<$start||$start->diffInDays($stop)>31,422,'الفترة القصوى 32 يوماً.');
   abort_if($start<Clock::now('Asia/Baghdad')->subDays($this->settings($lab)->retention_days)->startOfDay()->addDay(),422,'الفترة خارج مدة الاحتفاظ بالسجلات.');
@@ -68,17 +70,21 @@ class Attendance {
   if($user)$q->where('a.user_id',$user);foreach(['location_id','shift_id'] as $f)if(!empty($filters[$f]))$q->where('a.'.$f,$filters[$f]);
   $assignments=$q->select('a.*','u.name as employee','s.name as shift','l.name as location')->limit(501)->get();abort_if($assignments->count()>500,422,'ضيّق نطاق التقرير.');$rows=[];$now=Clock::now('UTC');
   $shifts=DB::table('work_shifts')->where('lab_id',$lab)->get()->keyBy('id');
+  $versions=DB::table('work_shift_versions')->where('lab_id',$lab)->orderBy('effective_from')->get()->groupBy('shift_id');foreach($shifts as $s)$s->versions=$versions->get($s->id)??collect();
   $allEvents=DB::table('attendance_events')->where('lab_id',$lab)->whereBetween('shift_date',[$from,$to])->get()->groupBy(fn($e)=>$e->assignment_id.':'.$e->shift_date);
   $corrections=DB::table('attendance_correction_requests')->where(['lab_id'=>$lab,'status'=>'approved'])->whereIn('kind',['in','out'])->whereBetween('shift_date',[$from,$to])->orderBy('reviewed_at')->orderBy('id')->get()->groupBy(fn($e)=>$e->assignment_id.':'.$e->shift_date);
   foreach($assignments as $a)for($day=$start;$day<=$stop;$day=$day->addDay()){
    try{[$begin,$end,$shift]=$this->period($a,$day->toDateString(),$shifts->get($a->shift_id));}catch(\Symfony\Component\HttpKernel\Exception\HttpException $e){continue;}
    $key=$a->id.':'.$day->toDateString();$events=($allEvents->get($key)??collect())->all();$times=['in'=>null,'out'=>null];foreach($events as $event)$times[$event->kind]=$event->occurred_at;foreach($corrections->get($key)??[] as $c)$times[$c->kind]=$c->proposed_at;$in=$times['in']?Clock::parse($times['in'],'UTC'):null;$out=$times['out']?Clock::parse($times['out'],'UTC'):null;
    $late=$in?max(0,(int)$begin->addMinutes($shift->grace_minutes)->diffInMinutes($in,false)):0;
+   $early=$out?max(0,(int)$out->diffInMinutes($end,false)):0;
+   $earlyDeduction=$this->deduction($early,$a->early_deduction_mode,(int)$a->early_deduction_rate);
+   $lateDeduction=$this->deduction($late,$a->late_deduction_mode,(int)$a->late_deduction_rate);
    $state=$out?'finished':($in?($now>$end?'incomplete':($late?'late':'present')):($now>$end?'absent':'scheduled'));
    if(!$a->active&&!$in&&!$out)continue;
    if(!empty($filters['status'])&&$filters['status']!==$state)continue;
-   $rows[]=['assignment_id'=>$a->id,'user_id'=>$a->user_id,'employee'=>$a->employee,'location'=>$a->location,'shift'=>$a->shift,'date'=>$day->toDateString(),'starts_at'=>$begin->toIso8601String(),'ends_at'=>$end->toIso8601String(),'in'=>$in?->toIso8601String(),'out'=>$out?->toIso8601String(),'status'=>$state,'monthly_salary'=>(int)$a->monthly_salary,'late_deduction_mode'=>$a->late_deduction_mode,'late_deduction_rate'=>(int)$a->late_deduction_rate,'late_deduction'=>$late>0?match($a->late_deduction_mode){'per_minute'=>$late*(int)$a->late_deduction_rate,'per_shift'=>(int)$a->late_deduction_rate,default=>0}:0,'late_minutes'=>$late,'early_minutes'=>$out?max(0,(int)$out->diffInMinutes($end,false)):0,'worked_minutes'=>$in&&$out?max(0,(int)$in->diffInMinutes($out,false)-$shift->break_minutes):null,'overtime_minutes'=>$out?max(0,(int)$end->diffInMinutes($out,false)):0,'events'=>$events];
+   $rows[]=['assignment_id'=>$a->id,'user_id'=>$a->user_id,'employee'=>$a->employee,'location'=>$a->location,'shift'=>$shift->name,'date'=>$day->toDateString(),'starts_at'=>$begin->toIso8601String(),'ends_at'=>$end->toIso8601String(),'in'=>$in?->toIso8601String(),'out'=>$out?->toIso8601String(),'status'=>$state,'monthly_salary'=>(int)$a->monthly_salary,'late_deduction_mode'=>$a->late_deduction_mode,'late_deduction_rate'=>(int)$a->late_deduction_rate,'late_deduction'=>$lateDeduction,'early_deduction_mode'=>$a->early_deduction_mode,'early_deduction_rate'=>(int)$a->early_deduction_rate,'early_deduction'=>$earlyDeduction,'total_deduction'=>$lateDeduction+$earlyDeduction,'late_minutes'=>$late,'early_minutes'=>$early,'worked_minutes'=>$in&&$out?max(0,(int)$in->diffInMinutes($out,false)-$shift->break_minutes):null,'overtime_minutes'=>$out?max(0,(int)$end->diffInMinutes($out,false)):0,'events'=>$events];
   }
-  return ['data'=>$rows,'summary'=>array_count_values(array_column($rows,'status')),'late_deduction_total'=>array_sum(array_column($rows,'late_deduction')),'timezone'=>'Asia/Baghdad'];
+  return ['data'=>$rows,'summary'=>array_count_values(array_column($rows,'status')),'late_deduction_total'=>array_sum(array_column($rows,'late_deduction')),'early_deduction_total'=>array_sum(array_column($rows,'early_deduction')),'deduction_total'=>array_sum(array_column($rows,'total_deduction')),'timezone'=>'Asia/Baghdad'];
  }
 }
