@@ -27,6 +27,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        \App\Models\User::observe(\App\Observers\AttendancePushAccessObserver::class);
         $this->configureCommands();
         $this->configureModels();
         $this->configureUrl();

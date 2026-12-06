@@ -41,7 +41,7 @@ Artisan::command('attendance:maintenance', function (): void {
     $hr=app(\App\Services\Attendance\Attendance::class);
     foreach(\Illuminate\Support\Facades\DB::table('attendance_settings')->get() as $s){
         $cutoff=now('UTC')->subDays($s->retention_days);
-        foreach(['attendance_events','attendance_correction_requests','attendance_audit_logs'] as $table)\Illuminate\Support\Facades\DB::table($table)->where('lab_id',$s->lab_id)->where('created_at','<',$cutoff)->delete();
+        foreach(['attendance_events','attendance_correction_requests','attendance_audit_logs','attendance_notifications'] as $table)\Illuminate\Support\Facades\DB::table($table)->where('lab_id',$s->lab_id)->where('created_at','<',$cutoff)->delete();
         \Illuminate\Support\Facades\DB::table('attendance_credentials')->where('lab_id',$s->lab_id)->whereNotNull('revoked_at')->where('revoked_at','<',$cutoff)->delete();
         if(!$s->enabled||!$s->available||!in_array('absent',json_decode($s->notifications??'[]',true)?:[],true))continue;
         $today=\Carbon\CarbonImmutable::now('Asia/Baghdad');
@@ -51,3 +51,12 @@ Artisan::command('attendance:maintenance', function (): void {
     $this->info('Attendance retention and absence notifications processed.');
 })->purpose('Apply approved attendance retention and prepare idempotent absence notifications');
 \Illuminate\Support\Facades\Schedule::command('attendance:maintenance')->hourly()->withoutOverlapping(55);
+
+
+Artisan::command('attendance:notify {--limit=30}', function (): void {
+    $service=app(\App\Services\Attendance\EmployeeNotifications::class);
+    $service->schedule();
+    $count=$service->deliver(max(1,min(100,(int)$this->option('limit'))));
+    $this->info('Processed '.$count.' employee notification attempts.');
+})->purpose('Prepare shift reminders and deliver employee notifications without duplicate events');
+\Illuminate\Support\Facades\Schedule::command('attendance:notify --limit=30')->everyMinute()->withoutOverlapping(5);

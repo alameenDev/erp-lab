@@ -1,0 +1,6 @@
+import assert from 'node:assert/strict';
+import {createEmployeeAlarm} from '../src/views/attendance/employeeAlarm.js';
+let rings=0,closed=0,resumed=0,timer=null;const vibration=[];const doc={visibilityState:'visible'};
+class Audio {state='suspended';currentTime=0;destination={};async resume(){resumed++;this.state='running';}async close(){closed++;}createGain(){return {gain:{setValueAtTime(){},exponentialRampToValueAtTime(){}},connect(){},disconnect(){}};}createOscillator(){return {frequency:{value:0},connect(){},start(){rings++;},stop(){}};}}
+const alarm=createEmployeeAlarm({doc,nav:{vibrate:p=>vibration.push(p)},win:{AudioContext:Audio,setInterval:fn=>{timer=fn;return 1;},clearInterval:()=>{timer=null;}}});
+alarm.start();assert.equal(rings,0,'no sound before user opt-in');await alarm.enable();assert.equal(resumed,1);assert.equal(rings,1);alarm.start();assert.equal(rings,2);timer();assert.equal(rings,3);doc.visibilityState='hidden';timer();assert.equal(rings,3);assert.equal(timer,null,'background always stops repeating audio');doc.visibilityState='visible';alarm.start();alarm.stop();assert.equal(timer,null);assert.equal(vibration.at(-1),0);alarm.dispose();assert.equal(closed,1);console.log('PASS opt-in foreground alarm, repeat, hidden-tab stop and disposal');

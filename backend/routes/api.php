@@ -162,6 +162,11 @@ Route::group(['middleware' => ['auth:sanctum', \App\Http\Middleware\RestrictAtte
         Route::get('/',[$c,'me']); Route::post('consent',[$c,'consent']);
         Route::post('challenge',[$c,'challenge'])->middleware('throttle:10,1,attendance-challenge'); Route::post('verify',[$c,'verify']);
         Route::get('history',[$c,'history']); Route::post('requests',[$c,'correction']);
+        $n=\App\Http\Controllers\EmployeeNotificationController::class;
+        Route::get('notifications',[$n,'index']); Route::post('notifications/{id}/read',[$n,'read'])->whereUuid('id');
+        Route::get('push/config',[$n,'config']); Route::post('push/status',[$n,'status']);
+        Route::post('push/subscribe',[$n,'subscribe']); Route::post('push/unsubscribe',[$n,'unsubscribe']);
+        Route::post('push/test',[$n,'test'])->middleware('throttle:3,1,attendance-push-test');
     });
     Route::get('super-admin/owners', [\App\Http\Controllers\OwnerAccountController::class, 'index']);
     Route::post('super-admin/owners', [\App\Http\Controllers\OwnerAccountController::class, 'store']);
