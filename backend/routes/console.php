@@ -19,6 +19,15 @@ Artisan::command('portal:deliver-notifications {--limit=20}', function (): void 
     $this->info('Processed '.$count.' notification delivery attempts.');
 })->purpose('Send pending patient portal notifications and retry temporary failures');
 
+// Start employee reminders before other notification deliveries can block the scheduler.
+Artisan::command('attendance:notify {--limit=30}', function (): void {
+    $service=app(\App\Services\Attendance\EmployeeNotifications::class);
+    $service->schedule();
+    $count=$service->deliver(max(1,min(100,(int)$this->option('limit'))));
+    $this->info('Processed '.$count.' employee notification attempts.');
+})->purpose('Prepare shift reminders and deliver employee notifications without duplicate events');
+\Illuminate\Support\Facades\Schedule::command('attendance:notify --limit=30')->everyMinute()->runInBackground()->withoutOverlapping(5);
+
 \Illuminate\Support\Facades\Schedule::command('portal:deliver-notifications --limit=20')->everyMinute()->withoutOverlapping(5);
 
 
@@ -51,12 +60,3 @@ Artisan::command('attendance:maintenance', function (): void {
     $this->info('Attendance retention and absence notifications processed.');
 })->purpose('Apply approved attendance retention and prepare idempotent absence notifications');
 \Illuminate\Support\Facades\Schedule::command('attendance:maintenance')->hourly()->withoutOverlapping(55);
-
-
-Artisan::command('attendance:notify {--limit=30}', function (): void {
-    $service=app(\App\Services\Attendance\EmployeeNotifications::class);
-    $service->schedule();
-    $count=$service->deliver(max(1,min(100,(int)$this->option('limit'))));
-    $this->info('Processed '.$count.' employee notification attempts.');
-})->purpose('Prepare shift reminders and deliver employee notifications without duplicate events');
-\Illuminate\Support\Facades\Schedule::command('attendance:notify --limit=30')->everyMinute()->withoutOverlapping(5);
