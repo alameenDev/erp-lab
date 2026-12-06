@@ -76,7 +76,9 @@ class EmployeeNotifications {
    });if(!$job)break;$processed++;
    $notice=DB::table('attendance_notifications')->find($job->notification_id);$sub=AttendancePushSubscription::find($job->subscription_id);$user=$sub?User::find($sub->user_id):null;
    $token=$user?$user->tokens()->find($sub->auth_token_id):null;
-   $tokenValid=$token&&(!$token->expires_at||$token->expires_at->isFuture())&&(!config('sanctum.expiration')||$token->created_at->gt(now()->subMinutes(config('sanctum.expiration'))));
+   // Push opt-in outlives the API session's normal time limit (e.g. next morning).
+   // Explicit token removal, logout and account/profile revocation still cancel delivery.
+   $tokenValid=(bool)$token;
    $eligible=$notice&&!$notice->read_at&&$sub&&$user&&$tokenValid&&(int)$notice->user_id===(int)$sub->user_id&&(int)$notice->lab_id===(int)$sub->lab_id&&$this->eligible($user,(int)$sub->lab_id)&&($notice->kind==='test'||($notice->kind==='deduction'?$sub->deductions_enabled:$sub->reminders_enabled))&&$this->current($notice);
    $status='cancelled';
    if($eligible&&$job->attempts<=5){try{

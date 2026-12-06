@@ -19,11 +19,17 @@ class EmployeeNotificationController extends Controller {
  public function index(Request $r){$r->validate(['page'=>'sometimes|integer|min:1']);$q=$this->notices($r);$page=(clone $q)->orderByDesc('created_at')->orderByDesc('id')->paginate(20);return $this->json(['data'=>collect($page->items())->map(fn($n)=>array_merge((array)$n,['data'=>json_decode($n->data,true),'actionable'=>app(EmployeeNotifications::class)->current($n)])),'unread'=>(clone $q)->whereNull('read_at')->count(),'page'=>$page->currentPage(),'last_page'=>$page->lastPage(),'server_time'=>now()->toIso8601String()]);}
  public function read(Request $r,string $id){$q=$this->notices($r)->where('id',$id);abort_unless((clone $q)->exists(),404);$q->whereNull('read_at')->update(['read_at'=>now(),'updated_at'=>now()]);return $this->json(['ok'=>true]);}
  private function device(Request $r){$lab=$this->lab($r);$r->validate(['endpoint'=>'required|string|max:2048']);return AttendancePushSubscription::where(['lab_id'=>$lab,'user_id'=>$r->user()->id,'endpoint_hash'=>hash('sha256',$r->input('endpoint'))])->first();}
+ private function sessionToken(Request $r): ?int {
+  $t=$r->user()->currentAccessToken();
+  if(!$t instanceof \Laravel\Sanctum\PersonalAccessToken)$t=$r->bearerToken()?\Laravel\Sanctum\PersonalAccessToken::findToken($r->bearerToken()):null;
+  if(!$t||(int)$t->tokenable_id!==$r->user()->id||$t->tokenable_type!==$r->user()->getMorphClass()||($t->expires_at&&$t->expires_at->isPast())||(config('sanctum.expiration')&&$t->created_at->lte(now()->subMinutes(config('sanctum.expiration')))))return null;
+  return $t->id;
+ }
  private function state($s): array {return ['subscribed'=>(bool)$s,'reminders_enabled'=>$s?->reminders_enabled??true,'deductions_enabled'=>$s?->deductions_enabled??true];}
- public function status(Request $r){$s=$this->device($r);if($s&&($token=$r->user()->currentAccessToken()?->id))$s->update(['auth_token_id'=>$token]);return $this->json($this->state($s));}
+ public function status(Request $r){$s=$this->device($r);if($s&&($token=$this->sessionToken($r)))$s->update(['auth_token_id'=>$token]);return $this->json($this->state($s));}
  public function subscribe(Request $r){
   $lab=$this->lab($r);$d=$r->validate(['subscription'=>['required',new BrowserPushSubscription],'reminders_enabled'=>'required|boolean','deductions_enabled'=>'required|boolean']);
-  $token=$r->user()->currentAccessToken()?->id;abort_unless($token,401,'أعد تسجيل الدخول لتفعيل الإشعارات.');abort_unless(app(PortalPushTransport::class)->keys(),503,'خدمة الإشعارات تحتاج تفعيل مدير النظام.');
+  $token=$this->sessionToken($r);abort_unless($token,401,'أعد تسجيل الدخول لتفعيل الإشعارات.');abort_unless(app(PortalPushTransport::class)->keys(),503,'خدمة الإشعارات تحتاج تفعيل مدير النظام.');
   $s=DB::transaction(function()use($lab,$d,$r,$token){$hash=hash('sha256',$d['subscription']['endpoint']);$s=AttendancePushSubscription::where('endpoint_hash',$hash)->lockForUpdate()->first();if($s&&((int)$s->user_id!==$r->user()->id||(int)$s->lab_id!==$lab)){$s->delete();$s=null;}$s??=new AttendancePushSubscription;$s->fill(['lab_id'=>$lab,'user_id'=>$r->user()->id,'auth_token_id'=>$token,'endpoint_hash'=>$hash,'subscription'=>['endpoint'=>$d['subscription']['endpoint'],'keys'=>$d['subscription']['keys']],'reminders_enabled'=>$d['reminders_enabled'],'deductions_enabled'=>$d['deductions_enabled']])->save();return $s;});return $this->json($this->state($s));
  }
  public function unsubscribe(Request $r){$this->device($r)?->delete();return $this->json(['ok'=>true]);}

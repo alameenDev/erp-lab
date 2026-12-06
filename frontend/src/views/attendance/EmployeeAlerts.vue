@@ -3,21 +3,23 @@ import {ref,onMounted,onUnmounted,watch} from 'vue';
 import {$http} from '@/plugins/axios';
 import {employeeWorker,bindEmployeeWorker,pushKey} from '@/utils/employeePush';
 import {createEmployeeAlarm} from './employeeAlarm';
+import {readStoredJson} from '@/utils/accessControl';
 import {time,errorText} from './shared';
 const props=defineProps({userId:Number,visible:Boolean,refreshKey:{default:0}});const emit=defineEmits(['unread']);
 const config=ref({}),notices=ref([]),page=ref(1),lastPage=ref(1),busy=ref(false),error=ref(''),message=ref(''),subscribed=ref(false),preferences=ref({reminders_enabled:true,deductions_enabled:true}),sound=ref(false),active=ref(null),unread=ref(0);
 const alarm=createEmployeeAlarm(),seen=new Set();let registration,subscription,poll,disposed=false,loading=false;
+const current=()=>!disposed&&!!localStorage.getItem('token')&&Number(readStoredJson('user')?.id)===props.userId;
 const date=v=>Date.parse(v?.includes('T')?v:v?.replace(' ','T')+'Z');
 async function run(fn){if(busy.value)return;busy.value=true;error.value='';message.value='';try{await fn();}catch(e){error.value=errorText(e);}finally{busy.value=false;}}
-async function load(){if(loading||disposed)return;loading=true;try{const {data}=await $http.get('/attendance/me/notifications',{params:{page:page.value}});if(disposed)return;notices.value=data.data||[];lastPage.value=data.last_page||1;unread.value=data.unread||0;emit('unread',unread.value);
+async function load(){if(loading||!current())return;loading=true;try{const {data}=await $http.get('/attendance/me/notifications',{params:{page:page.value}});if(!current())return;notices.value=data.data||[];lastPage.value=data.last_page||1;unread.value=data.unread||0;emit('unread',unread.value);
  for(const n of [...notices.value].reverse()){if(seen.has(n.id))continue;seen.add(n.id);if(n.read_at||!n.actionable||date(data.server_time)-date(n.created_at)>90000)continue;active.value=n;if(sound.value)alarm.start();}
  if(active.value){const latest=notices.value.find(n=>n.id===active.value.id);if(latest&&(latest.read_at||!latest.actionable)){alarm.stop();active.value=null;}}
  }finally{loading=false;}}
-async function setup(){config.value=(await $http.get('/attendance/me/push/config')).data;await load();if(!navigator.serviceWorker)return;registration=await employeeWorker();subscription=await registration.pushManager?.getSubscription();if(subscription){const {data}=await $http.post('/attendance/me/push/status',{endpoint:subscription.endpoint});subscribed.value=data.subscribed;preferences.value={reminders_enabled:data.reminders_enabled,deductions_enabled:data.deductions_enabled};await bindEmployeeWorker(data.subscribed?props.userId:null,registration);}else await bindEmployeeWorker(null,registration);}
+async function setup(){config.value=(await $http.get('/attendance/me/push/config')).data;await load();if(!current()||!navigator.serviceWorker)return;registration=await employeeWorker();subscription=await registration.pushManager?.getSubscription();if(subscription){const {data}=await $http.post('/attendance/me/push/status',{endpoint:subscription.endpoint});if(!current())return;subscribed.value=data.subscribed;preferences.value={reminders_enabled:data.reminders_enabled,deductions_enabled:data.deductions_enabled};await bindEmployeeWorker(data.subscribed?props.userId:null,registration);}else if(current())await bindEmployeeWorker(null,registration);}
 async function enable(){if(!('Notification' in window)||!('PushManager' in window))throw new Error('لتفعيل الإشعارات على iPhone أضف البوابة للشاشة الرئيسية وافتحها منها. أو استخدم متصفحاً يدعم الإشعارات.');
  const permission=await Notification.requestPermission();if(permission!=='granted')throw new Error('لم يُسمح بالإشعارات. فعّلها من إعدادات الموقع والهاتف.');
  registration=await employeeWorker();subscription=await registration.pushManager.getSubscription()||await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushKey(config.value.public_key)});
- await $http.post('/attendance/me/push/subscribe',{subscription:subscription.toJSON(),...preferences.value});await bindEmployeeWorker(props.userId,registration);subscribed.value=true;message.value='تم تفعيل إشعارات هذا الهاتف.';
+ await $http.post('/attendance/me/push/subscribe',{subscription:subscription.toJSON(),...preferences.value});if(!current())return;await bindEmployeeWorker(props.userId,registration);subscribed.value=true;message.value='تم تفعيل إشعارات هذا الهاتف.';
 }
 async function disable(){if(subscription)await $http.post('/attendance/me/push/unsubscribe',{endpoint:subscription.endpoint});await bindEmployeeWorker(null,registration);await subscription?.unsubscribe();subscription=null;subscribed.value=false;alarm.stop();message.value='تم إيقاف إشعارات هذا الهاتف.';}
 async function savePreferences(){if(!subscription)return;await $http.post('/attendance/me/push/subscribe',{subscription:subscription.toJSON(),...preferences.value});message.value='تم حفظ اختيارات الإشعارات.';}
