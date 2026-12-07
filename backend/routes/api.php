@@ -461,6 +461,10 @@ Route::group(['middleware' => ['auth:sanctum', \App\Http\Middleware\RestrictAtte
      @ Invoices Routes
      */
     Route::get('invoices', [InvoiceController::class, 'index']);
+    Route::get('invoices/{id}/ai-visual-report', [\App\Http\Controllers\AiVisualReportController::class, 'show'])->whereNumber('id')->middleware('throttle:30,1');
+    Route::post('invoices/{id}/ai-visual-report', [\App\Http\Controllers\AiVisualReportController::class, 'generate'])->whereNumber('id')->middleware('throttle:6,1');
+    Route::post('invoices/{id}/ai-visual-report/{reportId}/review', [\App\Http\Controllers\AiVisualReportController::class, 'review'])->whereNumber('id')->whereUuid('reportId')->middleware('throttle:20,1');
+    Route::post('invoices/{id}/ai-visual-report/{reportId}/verify', [\App\Http\Controllers\AiVisualReportController::class, 'verify'])->whereNumber('id')->whereUuid('reportId')->middleware('throttle:30,1');
     Route::get('invoices/test-filter-options', [InvoiceController::class, 'testFilterOptions']);
     Route::get('invoices/get-samples/{id}', [InvoiceController::class, 'getTestsSamples']);
     Route::get('invoices/show-pdf', [InvoiceController::class, 'downloadInvoice']);

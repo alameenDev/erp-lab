@@ -1,4 +1,5 @@
 <script setup>
+import { visualCustomCss } from "@/utils/aiVisualReport";
 import { prepareReportAttachments } from "@/utils/reportAttachments";
 import { invoiceItemRank } from "@/utils/invoiceSelectionOrder";
 import { orderReportCategories, reportBlockCategory } from "@/utils/reportCategoryOrder";
@@ -41,7 +42,9 @@ const resultStatusStore = useresultStatusStore();
 
 const { templates, record, dialog } = storeToRefs(templatesStore);
 const { resultStatus } = storeToRefs(resultStatusStore);
-const { printRecord } = storeToRefs(invoicesStore);
+const props = defineProps({ recordOverride: Object, settingsOverride: Object });
+const { printRecord: storedPrintRecord } = storeToRefs(invoicesStore);
+const printRecord = computed({ get: () => props.recordOverride || storedPrintRecord.value, set: value => { storedPrintRecord.value = value; } });
 
 const { GetTemplates } = templatesStore;
 const { GetinvoicesById } = invoicesStore;
@@ -72,7 +75,7 @@ defineExpose({
 const _defaultMargins = { top: 20, bottom: 20, left: 15, right: 15 };
 const labSettingsStore = useLabSettingsStore();
 const publicLabSettings = ref(null);
-const reportSettings = computed(() => publicLabSettings.value || labSettingsStore.settings);
+const reportSettings = computed(() => props.settingsOverride || publicLabSettings.value || labSettingsStore.settings);
 const modernReport = computed(() => reportSettings.value.report_template === "modern");
 const reportBrand = computed(() => referralReport.value || sharedReferralReport.value ? reportSettings.value : null);
 const reportShareUrl = ref("");
@@ -187,7 +190,7 @@ onMounted(() => {
     resultStatusStore.GetresultStatus();
   }
   patientId.value = route?.params?.patientId;
-  if (patientId.value) {
+  if (patientId.value && !props.recordOverride) {
     getData();
   }
 
@@ -673,7 +676,7 @@ const shareReferralReport = async () => {
   }
 };
 
-const buildReportPages = async () => {
+const buildReportPages = async (customTheme = null) => {
   const attachmentKey = JSON.stringify(printRecord.value?.attachments || []);
   if (attachmentKey !== attachmentPagesKey) {
     attachmentPages.value = await prepareReportAttachments(printRecord.value?.attachments || []);
@@ -683,6 +686,7 @@ const buildReportPages = async () => {
   try {
     await nextTick();
     let css = printStyles.getResultCss() + printStyles.getPatientHeaderCss(reportSettings.value.patient_header_config) + printStyles.getPrintTableCss(reportSettings.value.print_table_config) + printStyles.getReportTemplateCss(reportSettings.value);
+    if (customTheme) css += visualCustomCss(customTheme);
     if (printBlackWhite.value) css += printStyles.getBlackWhiteCss();
     return await renderMedicalReportPages({ element: contentToConvert.value, css,
       margins: serverMargins.value, background: showBackground.value ? backgroundUrl.value : null });
@@ -707,6 +711,8 @@ async function prepareReport(options = {}) {
   await nextTick();
   const key = JSON.stringify({ record: printRecord.value, settings: reportSettings.value,
     withBackground: showBackground.value, shareUrl: reportQrUrl.value });
+  // An explicit visual-report design affects this capture only, never the normal print cache.
+  if (options.customTheme) return { pages: await buildReportPages(options.customTheme), withBackground: showBackground.value };
   // Keep the experiment's cache separate: trying it cannot evict or replace
   // the PDF cached for the existing buttons. The full record/settings key
   // invalidates changed results, selections, attachments, forms and colours.
