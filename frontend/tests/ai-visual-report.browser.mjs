@@ -34,7 +34,7 @@ await page.getByRole('checkbox',{name:/راجعت الشرح/}).check();
 await page.screenshot({path:`${out}/visual-report.png`,fullPage:true});
 await page.getByRole('button',{name:'معاينة صفحات الطباعة',exact:true}).click();
 await page.locator('img[alt="صفحة 1"]').waitFor({timeout:120000});
-const pages=await page.locator('img[alt^="صفحة "]').evaluateAll(xs=>xs.map(x=>x.src));assert.ok(pages.length>=2);
+const pages=await page.locator('img[alt^="صفحة "]').evaluateAll(xs=>xs.map(x=>x.src));assert.ok(pages.length>=2);assert.ok(pages.length<=4,'short fixture should not produce a nearly empty third supplement page');
 await Promise.all(pages.map((src,i)=>writeFile(`${out}/printed-page-${i+1}.png`,Buffer.from(src.split(',')[1],'base64'))));
 assert.ok(await page.locator('.custom-table-container').filter({hasText:'Keep this exact clinical sentence.'}).count(),'original custom narrative remains in the appended report');
 assert.ok(calls.some(c=>c.path.endsWith('/review')));

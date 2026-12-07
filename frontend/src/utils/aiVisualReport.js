@@ -82,7 +82,7 @@ export const visualReportCss = `
 .ai-report h3 { font-size:16px; margin:0 0 8px; }
 .ai-report p { margin:8px 0; white-space:pre-wrap; overflow-wrap:anywhere; }
 .ai-report .hero { border-bottom:4px solid var(--ai-color); padding:10px 0 20px; margin-bottom:20px; }
-.ai-report .eyebrow { color:var(--ai-color); font-weight:bold; letter-spacing:1px; }
+.ai-report .eyebrow { color:var(--ai-color); font-weight:bold; letter-spacing:normal; }
 .ai-report .patient { padding:12px; background:#f1f5f9; border:1px solid #cbd5e1; margin-top:12px; }
 .ai-report .note { color:#475569; font-size:12px; }
 .ai-report .summary { border-right:4px solid var(--ai-color); padding:12px 18px; background:#f8fafc; margin:15px 0; }
