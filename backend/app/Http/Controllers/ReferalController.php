@@ -228,7 +228,7 @@ class ReferalController extends Controller
 
             return response()->json($referral, 201);
         } else {
-            $email = $validatedData['email'] ?: 'ref_'.time().'_'.random_int(1000, 9999).'@placeholder.local';
+            $email = ($validatedData['email'] ?? null) ?: 'ref_'.time().'_'.random_int(1000, 9999).'@placeholder.local';
 
             $user = User::create([
                 'name' => $validatedData['name'],
@@ -245,7 +245,7 @@ class ReferalController extends Controller
             $referral = Referal::create([
                 'referral_id_fk' => $user->id,
                 'lab_id_fk' => Auth::user()->id,
-                'commission' => $request->commission,
+                'commission' => $validatedData['commission'] ?? 0,
                 'price_list_id_fk' => $request->price_list_id_fk ?? null,
             ]);
 
@@ -280,7 +280,13 @@ class ReferalController extends Controller
             }
         }
 
+        $details = $request->validate([
+            'email' => ['nullable', 'email', 'max:255', \Illuminate\Validation\Rule::unique('users', 'email')->ignore($referral->referral_id_fk)],
+            'phone_number' => 'nullable|string|max:255',
+            'address' => 'nullable|string|max:255',
+        ]);
         $user = User::find($referral->referral_id_fk);
+        if (! empty($details['email'])) $user->email = $details['email'];
 
         $user->name = $request->name ?? $user->name;
         $user->phone_number = $request->phone_number ?? $user->phone_number;
@@ -288,7 +294,7 @@ class ReferalController extends Controller
         $user->role_id = $request->role_id ?? $user->role_id;
         $user->save();
 
-        $referral->commission = $validatedData['commission'];
+        $referral->commission = $validatedData['commission'] ?? $referral->commission ?? 0;
 
         $referral->price_list_id_fk = $request->price_list_id_fk ?? null;
         $referral->save();

@@ -26,9 +26,10 @@ const password = ref('');
 const passwordConfirmation = ref('');
 const saving = ref(false);
 const formError = ref('');
-watch(dialog, open => { password.value = ''; passwordConfirmation.value = ''; portalAccount.value = Boolean(open && !record.value.id && Number(record.value.role_id) === 5); formError.value = ''; });
-watch(() => record.value.role_id, role => {
-  if (!record.value.id && Number(role) === 5) portalAccount.value = true;
+watch(dialog, open => { password.value = ''; passwordConfirmation.value = ''; portalAccount.value = false; formError.value = ''; });
+watch(() => record.value.role_id, () => {
+  portalAccount.value = false;
+  password.value = ''; passwordConfirmation.value = '';
 });
 const isShow = ref(false);
 const selectedRecord = ref("");
@@ -116,8 +117,8 @@ watch(selectedRecord, (v) => {
           <!-- Body -->
           <div class="p-6 overflow-y-auto max-h-[calc(90vh-140px)]">
             <form @submit.prevent="handleSubmit" @click="isShow = false">
-              <label v-if="!record.id && Number(record.role_id) !== 5" class="block bg-teal-50 p-3 rounded-lg mb-4 text-sm"><input type="checkbox" v-model="portalAccount" /> إنشاء حساب دخول لبوابة الإحالة فقط (بدون صلاحيات الموظفين)</label>
-              <p v-if="!record.id && Number(record.role_id) === 5" class="rounded-lg bg-blue-50 p-3 text-sm text-blue-800 mb-4">سيُنشأ حساب بوابة الطبيب تلقائياً. يستطيع الطبيب عرض نتائج المرضى المحالين باسمه فقط.</p>
+              <p class="text-sm text-gray-600 mb-3">يكفي إدخال الاسم واختيار نوع الإحالة للحفظ. بقية المعلومات اختيارية ويمكن إكمالها لاحقاً.</p>
+              <label v-if="!record.id && [2, 5].includes(Number(record.role_id))" class="block bg-teal-50 p-3 rounded-lg mb-4 text-sm"><input type="checkbox" v-model="portalAccount" /> {{ Number(record.role_id) === 5 ? 'إنشاء حساب دخول لبوابة الطبيب (اختياري)' : 'إنشاء حساب دخول لبوابة المختبر المُحيل (اختياري)' }}</label>
               <label v-if="record.id && Number(record.role_id) === 5 && !record.lab_portal_profile" class="block bg-blue-50 p-3 rounded-lg mb-4 text-sm"><input type="checkbox" v-model="portalAccount" /> {{ record.portal_enabled ? 'تغيير بيانات دخول بوابة الطبيب' : 'تفعيل حساب بوابة الطبيب' }}</label>
               <p v-if="portalAccount" class="text-sm mb-3">البريد هو اسم الدخول. حدّد كلمة مرور لا تقل عن 12 حرفاً وشاركها مع الجهة بشكل خاص.<span v-if="Number(record.role_id) === 2"> قائمة الأسعار مطلوبة.</span></p>
               <p v-if="formError" role="alert" class="text-red-700 mb-3">{{ formError }}</p>
@@ -210,13 +211,13 @@ watch(selectedRecord, (v) => {
 
                 <!-- Price List (for Lab role) -->
                 <div v-if="Number(record.role_id) === 2">
-                  <label class="block text-sm font-medium text-gray-700 mb-1">{{ t("priceList") }} <span class="text-red-500">*</span></label>
+                  <label class="block text-sm font-medium text-gray-700 mb-1">{{ t("priceList") }} <span v-if="portalAccount" class="text-red-500">*</span><span v-else class="text-gray-500"> (اختياري)</span></label>
                   <select
                     v-model="record.price_list_id_fk"
-                    required
+                    :required="portalAccount"
                     class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                   >
-                    <option value="" disabled>{{ t("select") }}</option>
+                    <option :value="null">{{ portalAccount ? t("select") : 'بدون قائمة أسعار خاصة' }}</option>
                     <option v-for="pl in price_list()" :key="pl.value" :value="pl.value">
                       {{ pl.label }}
                     </option>

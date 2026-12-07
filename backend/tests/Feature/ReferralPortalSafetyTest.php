@@ -93,4 +93,37 @@ class ReferralPortalSafetyTest extends TestCase {
         Referal::where('referral_id_fk',$u->id)->delete(); $this->actingAs($u, 'sanctum');
         $this->getJson('/api/lab-settings')->assertForbidden();
     }
+    public function test_name_only_referrals_can_be_created_and_completed_later(): void {
+        [$lab] = $this->fixture();
+        $lab->givePermissionTo(['referrals create', 'referrals edit']);
+        $this->actingAs($lab);
+        foreach ([2, 5] as $role) {
+            foreach ([[], ['email'=>null, 'phone_number'=>null, 'address'=>null, 'commission'=>null, 'price_list_id_fk'=>null]] as $optional) {
+                $created = $this->postJson('/api/referrals/create', array_merge(['name'=>'Name only '.$role, 'role_id'=>$role], $optional))->assertCreated();
+                $referral = Referal::findOrFail($created->json('id'));
+                $this->assertEquals(0, $referral->commission);
+                $this->assertNull($referral->price_list_id_fk);
+                $this->assertFalse((bool) $referral->user->referral_portal_only);
+                $this->assertSame(0, $referral->user->permissions()->count());
+                $this->assertSame(0, $referral->user->roles()->count());
+                $this->putJson('/api/referrals/update', ['id'=>$referral->id, 'name'=>'Updated name', 'role_id'=>$role])->assertOk();
+                $email = 'completed-'.$referral->id.'@example.test';
+                $this->putJson('/api/referrals/update', ['id'=>$referral->id, 'name'=>'Complete referral', 'role_id'=>$role,
+                    'email'=>$email, 'phone_number'=>'07701234567', 'address'=>'Baghdad', 'commission'=>500])->assertOk();
+                $this->assertDatabaseHas('users', ['id'=>$referral->referral_id_fk, 'email'=>$email, 'phone_number'=>'07701234567', 'address'=>'Baghdad']);
+                $this->assertDatabaseHas('rel_labs_referals', ['id'=>$referral->id, 'commission'=>500]);
+            }
+        }
+    }
+    public function test_optional_referral_details_do_not_remove_name_or_portal_credential_validation(): void {
+        [$lab] = $this->fixture();
+        $lab->givePermissionTo('referrals create');
+        $this->actingAs($lab);
+        $this->postJson('/api/referrals/create', ['role_id'=>5])->assertUnprocessable()->assertJsonValidationErrors('name');
+        $this->postJson('/api/referrals/create', ['name'=>'Doctor', 'role_id'=>5, 'email'=>'invalid'])->assertUnprocessable()->assertJsonValidationErrors('email');
+        $this->postJson('/api/referrals/portal-account', ['name'=>'Doctor', 'role_id'=>5])->assertUnprocessable()->assertJsonValidationErrors(['email', 'password']);
+        $this->postJson('/api/referrals/portal-account', ['name'=>'Portal doctor', 'role_id'=>5, 'email'=>'opt-in@example.test',
+            'password'=>'Doctor-secret-123', 'password_confirmation'=>'Doctor-secret-123'])->assertCreated();
+        $this->assertTrue((bool) User::where('email','opt-in@example.test')->firstOrFail()->referral_portal_only);
+    }
 }
