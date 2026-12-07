@@ -1,6 +1,6 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
-import {mkdir,readFile} from 'node:fs/promises';
+import {mkdir,readFile,writeFile} from 'node:fs/promises';
 const out='test-results/ai-visual-report';await mkdir(out,{recursive:true});
 const browser=await chromium.launch();const context=await browser.newContext({viewport:{width:1280,height:1000},acceptDownloads:true});
 const sample={id:14,patient_id_fk:1,barcode:'DEMO-14',lab:'مختبر تجريبي',lab_id_fk:2,registration_date:'2026-12-01',patient:{id:1,name:'مريض تجريبي',age:30,age_unit:'Years',gender:'Male',phone:'07700000000'},
@@ -35,6 +35,8 @@ await page.screenshot({path:`${out}/visual-report.png`,fullPage:true});
 await page.getByRole('button',{name:'معاينة صفحات الطباعة',exact:true}).click();
 await page.locator('img[alt="صفحة 1"]').waitFor({timeout:120000});
 const pages=await page.locator('img[alt^="صفحة "]').evaluateAll(xs=>xs.map(x=>x.src));assert.ok(pages.length>=2);
+await Promise.all(pages.map((src,i)=>writeFile(`${out}/printed-page-${i+1}.png`,Buffer.from(src.split(',')[1],'base64'))));
+assert.ok(await page.locator('.custom-table-container').filter({hasText:'Keep this exact clinical sentence.'}).count(),'original custom narrative remains in the appended report');
 assert.ok(calls.some(c=>c.path.endsWith('/review')));
 assert.equal(await page.evaluate(()=>JSON.stringify(window.fixture.store.printRecord)===window.originalRecord),true,'normal report source is not mutated');
 const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'حفظ PDF',exact:true}).click()]);

@@ -39,7 +39,7 @@ class AuditTrail
             $classes = ['App\\Models\\'.$name, 'App\\Models\\'.Str::singular($name)];
             $id = $request->input('id') ?? $request->route('id');
             foreach ($classes as $class) {
-                if ($class === Invoice::class || ! class_exists($class) || ! is_subclass_of($class, Model::class) || ! is_numeric($id)) {
+                if ($class === Invoice::class || $class === \App\Models\AiVisualReport::class || ! class_exists($class) || ! is_subclass_of($class, Model::class) || ! is_numeric($id)) {
                     continue;
                 }
                 $model = (new $class)->newQueryWithoutScopes()->find($id);
