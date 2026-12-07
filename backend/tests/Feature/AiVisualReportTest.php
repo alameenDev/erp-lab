@@ -27,6 +27,8 @@ class AiVisualReportTest extends TestCase {
     }
     private function url(): string { return '/api/invoices/'.$this->invoice->id.'/ai-visual-report'; }
     private function fake(?string $raw=null,string $finish='stop'): void {
+        Http::swap(new \Illuminate\Http\Client\Factory);
+        Http::preventStrayRequests();
         Http::fake(function($r)use($raw,$finish){
             $ctx=json_decode($r['messages'][1]['content'],true)['clinical_context'];
             $sections=array_map(fn($a)=>['key'=>$a['key'],'explanation'=>'شرح تجريبي دون تشخيص.','follow_up'=>'ناقش النتيجة مع الطبيب.'],array_values(array_filter($ctx['report']['analyses'],fn($a)=>$a['readable_result'])));
@@ -49,6 +51,7 @@ class AiVisualReportTest extends TestCase {
         });
         $this->assertSame($before,$this->row->fresh()->getAttributes());
         $this->assertFalse((bool)$this->invoice->fresh()->is_printed);
+        $this->assertDatabaseHas('activity_log',['audit_invoice_id'=>$this->invoice->id,'description'=>'توليد مسودة تقرير بصري']);
     }
     public function test_review_cache_and_changes_are_bound_to_current_report(): void {
         $payload=$this->payload();$r=$this->postJson($this->url(),$payload)->assertOk();$id=$r->json('id');
@@ -56,6 +59,7 @@ class AiVisualReportTest extends TestCase {
         $this->assertStringNotContainsString('ملخص',AiVisualReport::findOrFail($id)->getRawOriginal('content'));
         $this->postJson($this->url().'/'.$id.'/verify')->assertUnprocessable();
         $this->postJson($this->url().'/'.$id.'/review',['reviewed'=>true])->assertOk();
+        $this->assertDatabaseHas('activity_log',['audit_invoice_id'=>$this->invoice->id,'description'=>'مراجعة التقرير البصري']);
         $this->postJson($this->url().'/'.$id.'/verify')->assertOk();
         $this->row->update(['result'=>'9']);
         $this->postJson($this->url().'/'.$id.'/verify')->assertStatus(409);
@@ -96,6 +100,8 @@ class AiVisualReportTest extends TestCase {
     }
     public function test_result_changed_during_generation_never_creates_a_stale_report(): void {
         $payload=$this->payload();
+        Http::swap(new \Illuminate\Http\Client\Factory);
+        Http::preventStrayRequests();
         Http::fake(function(){ $this->row->update(['result'=>'10']);return Http::response(['choices'=>[['finish_reason'=>'stop','message'=>['content'=>json_encode(['overview'=>'Summary','sections'=>[['key'=>'analysis-0','explanation'=>'Explanation','follow_up'=>'Follow up']],'design'=>'teal'])]]]]); });
         $this->postJson($this->url(),$payload)->assertStatus(409);$this->assertDatabaseCount('ai_visual_reports',0);
     }
