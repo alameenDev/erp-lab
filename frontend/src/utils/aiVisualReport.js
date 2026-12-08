@@ -4,8 +4,8 @@ export function visualCustomCss(theme) {
   const color = visualThemes[theme] || visualThemes.teal;
   return `.custom-table-container { font-family:Arial,sans-serif!important; line-height:1.6!important; }
     .custom-table-container table { border-collapse:collapse!important; }
-    .custom-table-container th { background:${color}!important; color:#fff!important; border-color:${color}!important; }
-    .custom-table-container td { border-color:#cbd5e1!important; padding:5px 7px!important; }
+    #Result:not(.report-monochrome) .custom-table-container table:not(.print-wrapper):not(.info-table) > thead > tr > th { background:${color}!important; color:#fff!important; border-color:${color}!important; }
+    #Result:not(.report-monochrome) .custom-table-container table:not(.print-wrapper):not(.info-table) > tbody > tr > td { border-color:#cbd5e1!important; padding:5px 7px!important; }
     .custom-table-container h1,.custom-table-container h2,.custom-table-container h3 { color:${color}!important; }`;
 }
 export function strictNumber(value) {

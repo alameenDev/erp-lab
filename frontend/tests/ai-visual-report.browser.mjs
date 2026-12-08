@@ -23,6 +23,17 @@ else if(path.endsWith('/lab-settings'))data=snapshot.settings;
 await route.fulfill({status,contentType:'application/json',body:JSON.stringify(data)});});
 try{
 await page.goto('http://127.0.0.1:5173/tests/ai-visual-report-browser.html');
+// The explicit custom design must override normal table colors without overriding monochrome rules.
+const customColors=await page.evaluate(()=>{
+  const frame=document.createElement('iframe');document.body.appendChild(frame);const doc=frame.contentDocument;
+  const colors=[];
+  for(const mono of [false,true]){
+    doc.open();doc.write('<style>'+window.fixture.printStyles.getPrintTableCss({})+window.fixture.visualCustomCss('teal')+(mono?window.fixture.printStyles.getBlackWhiteCss():'')+'</style><div id="Result" class="'+(mono?'report-monochrome':'')+'"><div class="custom-table-container"><table><thead><tr><th>Original</th></tr></thead></table></div></div>');doc.close();
+    const style=frame.contentWindow.getComputedStyle(doc.querySelector('th'));colors.push([style.backgroundColor,style.color]);
+  }
+  frame.remove();return colors;
+});
+assert.deepEqual(customColors,[['rgb(15, 118, 110)','rgb(255, 255, 255)'],['rgb(255, 255, 255)','rgb(0, 0, 0)']]);
 await page.getByRole('button',{name:'التقرير البصري بالذكاء الاصطناعي',exact:false}).click();
 await page.getByRole('button',{name:'توليد التقرير البصري',exact:true}).click();
 await page.locator('.ai-report').waitFor();
