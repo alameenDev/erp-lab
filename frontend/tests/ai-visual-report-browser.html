@@ -1,0 +1,19 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="app"></div><script type="module">
+import {createApp,h,ref} from 'vue';
+import {createPinia} from 'pinia';
+import {createRouter,createMemoryHistory} from 'vue-router';
+import {useinvoicesStore} from '/src/store/modules/invoices';
+import {useLabSettingsStore} from '/src/store/modules/labSettings';
+import {usePrint} from '/src/composables/usePrint';
+import {visualCustomCss} from '/src/utils/aiVisualReport';
+import Modal from '/src/views/medical_reports/componentes/printSelectModal.vue';
+import '/src/assets/main.css';
+localStorage.setItem('token','test-only');localStorage.setItem('locale','ar');
+const router=createRouter({history:createMemoryHistory(),routes:[{path:'/',component:{template:'<div />'}}]});
+const app=createApp({setup(){const open=ref(true);const store=useinvoicesStore();const settings=useLabSettingsStore();
+store.printRecord=window.testSnapshot.document;settings.settings=window.testSnapshot.settings;
+window.originalRecord=JSON.stringify(store.printRecord);
+window.fixture={store,printStyles:usePrint().printStyles,visualCustomCss};
+return()=>h(Modal,{modelValue:open.value,'onUpdate:modelValue':v=>open.value=v,canShare:true,hasBackground:false});}});
+app.use(createPinia()).use(router);await router.isReady();app.mount('#app');
+</script></body></html>

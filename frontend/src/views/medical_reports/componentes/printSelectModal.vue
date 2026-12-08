@@ -5,6 +5,8 @@ import { useLabSettingsStore } from "@/store/modules/labSettings";
 import { reportFormChoice } from "@/utils/medicalReportOutput";
 import { useinvoicesStore } from "@/store/modules/invoices";
 
+import AiVisualReportDialog from "./AiVisualReportDialog.vue";
+
 import PatientDebtWarning from '@/components/PatientDebtWarning.vue';
 
 import ReportSelectionNode from './ReportSelectionNode.vue';
@@ -19,6 +21,7 @@ const props = defineProps({
 const emit = defineEmits(["update:modelValue", "execute"]);
 const { printRecord } = storeToRefs(useinvoicesStore());
 const debtChecking = ref(false);
+const aiVisible = ref(false);
 const search = ref("");
 const action = ref("print");
 const withBackground = ref(null);
@@ -49,7 +52,7 @@ const sectionKeys = section => section.nodes.flatMap(reportNodeKeys);
 const sectionCount = section => sectionKeys(section).filter(k => selected.value.has(k)).length;
 
 watch(() => props.modelValue, open => {
-  if (!open) return;
+  if (!open) { aiVisible.value = false; return; }
   snapshot.value = JSON.parse(JSON.stringify(printRecord.value || {}));
   search.value = "";
   action.value = "print";
@@ -112,10 +115,12 @@ function execute(nextAction = action.value) {
             <p v-if="!visibleSections.length" class="p-6 text-center text-sm text-slate-500">لا توجد عناصر تطابق البحث.</p>
           </div>
           <h3 class="mb-3 mt-5 text-sm font-bold text-slate-800">طريقة الإخراج</h3>
-          <div class="grid gap-2 sm:grid-cols-3 lg:grid-cols-5">
-            <label v-for="option in [{ key:'print', title:'طباعة مباشرة', hint:'إرسال التقرير للطابعة' }, { key:'download', title:'حفظ PDF', hint:'تنزيل التقرير كملف' }, { key:'whatsapp', title:'إرسال واتساب', hint:'رابط البوابة وملف PDF للإرفاق' }, { key:'print-download', title:'طباعة + حفظ', hint:'طباعة وتنزيل PDF' }, { key:'whatsapp-download', title:'حفظ + إرسال', hint:'حفظ PDF وفتح واتساب' }]" :key="option.key" class="cursor-pointer rounded-xl border p-3 text-sm" :class="[action === option.key ? 'border-blue-600 bg-blue-50' : 'border-slate-200', sharing(option.key) && !canShare ? 'opacity-50' : '']">
+          <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-6">
+            <template v-for="option in [{ key:'print', title:'طباعة مباشرة', hint:'إرسال التقرير للطابعة' }, { key:'download', title:'حفظ PDF', hint:'تنزيل التقرير كملف' }, { key:'whatsapp', title:'إرسال واتساب', hint:'رابط البوابة وملف PDF للإرفاق' }, { key:'print-download', title:'طباعة + حفظ', hint:'طباعة وتنزيل PDF' }, { key:'whatsapp-download', title:'حفظ + إرسال', hint:'حفظ PDF وفتح واتساب' }]" :key="option.key"><label class="cursor-pointer rounded-xl border p-3 text-sm" :class="[action === option.key ? 'border-blue-600 bg-blue-50' : 'border-slate-200', sharing(option.key) && !canShare ? 'opacity-50' : '']">
               <input v-model="action" type="radio" name="report-action" :value="option.key" :disabled="sharing(option.key) && !canShare" class="accent-blue-600" /><strong class="ms-1">{{ option.title }}</strong><small class="mt-1 block text-slate-500">{{ option.hint }}</small>
             </label>
+            <button v-if="option.key === 'whatsapp'" type="button" :disabled="busy || debtChecking" @click="aiVisible = true" class="rounded-xl border border-teal-600 bg-teal-50 p-3 text-start text-sm text-teal-900 disabled:opacity-50"><strong>التقرير البصري بالذكاء الاصطناعي</strong><small class="mt-1 block">شرح ورسومات لكل النتائج المكتملة</small></button>
+            </template>
           </div>
           <div class="mt-4 grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
             <label v-if="sharing(action)" class="text-sm font-medium text-slate-700">رقم هاتف المريض المسجل<input :value="phone" type="tel" dir="ltr" readonly class="mt-1 block w-full rounded-lg border border-slate-200 bg-slate-100 px-3 py-2" /></label>
@@ -134,5 +139,6 @@ function execute(nextAction = action.value) {
         </div>
       </div>
     </div>
+    <AiVisualReportDialog v-if="aiVisible" v-model="aiVisible" :invoice-id="printRecord?.id" :can-share="canShare" />
   </Teleport>
 </template>

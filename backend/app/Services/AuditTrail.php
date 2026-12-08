@@ -39,7 +39,7 @@ class AuditTrail
             $classes = ['App\\Models\\'.$name, 'App\\Models\\'.Str::singular($name)];
             $id = $request->input('id') ?? $request->route('id');
             foreach ($classes as $class) {
-                if ($class === Invoice::class || ! class_exists($class) || ! is_subclass_of($class, Model::class) || ! is_numeric($id)) {
+                if ($class === Invoice::class || $class === \App\Models\AiVisualReport::class || ! class_exists($class) || ! is_subclass_of($class, Model::class) || ! is_numeric($id)) {
                     continue;
                 }
                 $model = (new $class)->newQueryWithoutScopes()->find($id);
@@ -108,6 +108,8 @@ class AuditTrail
         // confirmed invoice changes retain their normal detailed audit.
         if ($model instanceof \App\Models\OwnerNotification || $model instanceof \App\Models\OwnerPushSubscription) return;
         if ($model instanceof \App\Models\PortalPushSubscription || $model instanceof \App\Models\PortalNotification || $model instanceof \App\Models\PortalPushDelivery || $model instanceof \App\Models\PortalNotificationCampaign) return;
+        // Keep encrypted visual narratives out of numeric-subject audit snapshots; request actions remain linked to their invoice.
+        if ($model instanceof \App\Models\AiVisualReport) return;
         if ($model instanceof \App\Models\PatientAiConversation || $model instanceof \App\Models\PatientAiTurn) return;
         $verb = explode(':', substr($event, strlen('eloquent.')))[0];
         $attrs = $model->getAttributes();
@@ -220,6 +222,9 @@ class AuditTrail
             ][$this->request->input('action')] ?? 'إخراج التقرير الطبي';
         }
         $labels = [
+            'AiVisualReportController@generate' => 'توليد مسودة تقرير بصري',
+            'AiVisualReportController@review' => 'مراجعة التقرير البصري',
+            'AiVisualReportController@verify' => 'التحقق من حداثة التقرير البصري',
             'InvoiceController@store' => 'إنشاء فاتورة', 'InvoiceController@update' => 'تعديل فاتورة',
             'InvoiceController@destroy' => 'حذف فاتورة', 'InvoiceController@updateResult' => 'تعديل نتائج التحاليل',
             'InvoiceController@addPayment' => 'إضافة تسديد للفاتورة', 'InvoiceController@signInvoice' => 'تغيير توقيع التقرير',
