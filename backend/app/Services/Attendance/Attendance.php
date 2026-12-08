@@ -56,6 +56,7 @@ class Attendance {
   $this->audit($a->lab_id,$user->id,'attendance_'.$kind,$id,null,['kind'=>$kind,'time'=>$now->toIso8601String()]);
   $this->notify($a->lab_id,$kind,'event:'.$id,$user->name.($kind==='in'?' سجّل الحضور':' سجّل الانصراف'));
   if($kind==='in'&&$now>$start->addMinutes($shift->grace_minutes))$this->notify($a->lab_id,'late','late:'.$id,$user->name.' سجّل الحضور بعد فترة السماح');
+  app(EmployeeNotifications::class)->attendanceChanged($a,$context['date'],'event:'.$id);
   return DB::table('attendance_events')->find($id);
  }
  public function notify(int $lab,string $event,string $key,string $body): void {

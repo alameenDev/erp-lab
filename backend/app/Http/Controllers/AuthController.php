@@ -418,6 +418,7 @@ class AuthController extends Controller
             \App\Models\OwnerPushSubscription::where('owner_id', $request->user()->id)
                 ->where('auth_token_id', ($request->user()->currentAccessToken()->id ?? null))->delete();
         }
+        \App\Models\AttendancePushSubscription::where('user_id',$request->user()->id)->where('auth_token_id',($request->user()->currentAccessToken()->id??null))->delete();
         $request->user()->currentAccessToken()->delete();
 
         return response()->json(['Result' => 'Successfully logged out'], 200);

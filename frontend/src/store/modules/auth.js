@@ -1,3 +1,4 @@
+import { bindEmployeeWorker } from '@/utils/employeePush';
 import { bindOwnerWorker } from '@/utils/ownerPortalApp';
 import { defineStore } from "pinia";
 import { $http } from "@/plugins/axios";
@@ -30,6 +31,7 @@ export const useAuthStore = defineStore("auth", {
     },
     applyAccess(data) {
       const previous = readStoredJson('user');
+      if(previous?.id!==data.user?.id) bindEmployeeWorker(null).catch(()=>{});
       if (!data.user?.owner_portal_only || (previous?.owner_portal_only && previous.id !== data.user.id)) bindOwnerWorker(null).catch(() => {});
       localStorage.setItem('user', JSON.stringify(data.user));
       const effective = data.permissions ?? [
@@ -58,12 +60,15 @@ export const useAuthStore = defineStore("auth", {
     loadPermissions() { this.rolePermissions = permissionNames(readStoredJson('rolePermissions', [])); },
     havePermission(permission) { return Boolean(permission) && this.rolePermissions.includes(permission); },
     clearSession() {
+      bindEmployeeWorker(null).catch(()=>{});
+      window.dispatchEvent(new Event('employee-session-cleared'));
       this.rolePermissions = [];
       for (const key of ['token', 'user', 'rolePermissions']) localStorage.removeItem(key);
     },
     async logout() {
       const owner = readStoredJson('user')?.owner_portal_only;
       const employee = readStoredJson('user')?.attendance_portal_only;
+      await bindEmployeeWorker(null).catch(()=>{});
       if (owner || employee) {
         await bindOwnerWorker(null).catch(() => {});
         try { await $http.post('/user/logout'); } catch {}

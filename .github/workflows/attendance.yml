@@ -42,7 +42,7 @@ jobs:
       - run: cp .env.example .env
       - run: php artisan key:generate
       - run: find app/Services/Attendance app/Http/Controllers/AttendanceController.php database/migrations/2026_11_29_160000_create_attendance_module.php tests/Feature/AttendanceTest.php -name '*.php' -print0 | xargs -0 -n1 php -l
-      - run: php artisan test --filter=AttendanceTest
+      - run: php artisan test --filter="AttendanceTest|AttendanceNotificationTest"
       - if: failure()
         run: tail -80 storage/logs/laravel.log
   attendance-browser:
@@ -67,6 +67,9 @@ jobs:
             sleep 1
           done
           node tests/attendance.browser.mjs
+          node tests/employee-alerts.browser.mjs
+          node tests/employee-push-worker.test.mjs
+          node tests/employee-alarm.test.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
