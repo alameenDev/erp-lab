@@ -51,7 +51,10 @@ class HoribaEs60
         return in_array((string) $deviceId, array_map('trim', explode(',', (string) config('horiba.approved_expanded_device_ids', ''))), true);
     }
 
-    /** Select using calendar dates at the invoice, not the current age or bridge-calculated flags. */
+    /** Select the approved age group at the invoice date. Estimated DOBs are
+     * accepted only when the recorded age/unit corroborates the group and the
+     * recorded demographics have not changed since the invoice day.
+     */
     public static function selectProfile($patient, string $sex, $date, bool $expandedApproved): ?string
     {
         if (!$patient || !$patient->dob || !$date) return null;
@@ -60,13 +63,39 @@ class HoribaEs60
         if ($at <= $birth) return null;
         $years = $birth->diff($at)->y;
         if ($years > 120) return null;
+        if ($patient->dob_is_estimated) {
+            $age = $patient->age ?? null;
+            $unit = strtolower(trim((string) ($patient->ageUnit?->unit_name ?? '')));
+            if (!is_int($age) || $age < 0) return null;
+            // A recorded age is not necessarily the age of a historical sample.
+            $updated = $patient->updated_at ?? null;
+            if (!$updated || $updated->format('Y-m-d') > $at->format('Y-m-d')) return null;
+            $recordedGroup = match ($unit) {
+                'year', 'years' => $age >= 1 && $age <= 120 ? ($age < 11 ? 'child' : 'older') : null,
+                'month', 'months' => $age >= 1 && $age < 1452 ? ($age < 132 ? 'child' : 'older') : null,
+                // For age in days, use the corroborating calendar DOB rather than guessing leap years.
+                'day', 'days' => $age >= 1 && $age < 3650 ? 'child' : null,
+                default => null,
+            };
+            if ($recordedGroup !== ($years < 11 ? 'child' : 'older')) return null;
+            // Guard age-group and approval boundaries when demographics are approximate.
+            if ($years < 18 && !$expandedApproved) return null;
+            if ($unit === 'year' || $unit === 'years') {
+                if (abs($age - $years) > 1 || ($age < 18) !== ($years < 18)) return null;
+            } elseif ($unit === 'month' || $unit === 'months') {
+                if (abs($age - ($years * 12 + $birth->diff($at)->m)) > 1 || ($age < 216) !== ($years < 18)) return null;
+            } elseif (abs($age - $birth->diff($at)->days) > 1) {
+                return null;
+            }
+        }
         $gender = mb_strtolower(trim((string) ($patient->gender?->gender_type ?? '')));
         $actual = in_array($gender, ['male','m','ذكر','الذكر'], true) ? 'M' : (in_array($gender, ['female','f','أنثى','انثى','الأنثى'], true) ? 'F' : '');
-        if (in_array($sex, ['M','F'], true) && $sex !== $actual) return null;
-        if ($years < 18 && (!$expandedApproved || $patient->dob_is_estimated)) return null;
+        $sex = strtoupper(trim($sex));
+        if (!in_array($sex, ['', 'U', 'M', 'F'], true)) return null;
+        if (in_array($sex, ['M','F'], true) && $actual !== '' && $sex !== $actual) return null;
+        if ($years < 18 && !$expandedApproved) return null;
         if ($years < 11) return 'child';
-        // Preserve the existing sex-matching guard for sex-specific profiles.
-        if (!in_array($sex, ['M','F'], true) || $actual !== $sex) return null;
+        if ($actual === '') return null;
         return $actual === 'M' ? 'male' : 'female';
     }
 
