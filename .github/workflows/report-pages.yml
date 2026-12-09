@@ -78,6 +78,7 @@ jobs:
           node tests/report-add-tests.browser.mjs
           node tests/report-cbc-history.browser.mjs
           node tests/cbc-visual-report.browser.mjs
+          node tests/cbc-single-page.browser.mjs
           node tests/report-field-visibility.browser.mjs
           node tests/report-comments.browser.mjs
           node tests/report-attachments.browser.mjs
