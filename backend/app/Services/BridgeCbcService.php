@@ -111,7 +111,7 @@ class BridgeCbcService
             $isBm850 = ($result->instrument_metadata['adapter'] ?? '') === 'bm850';
             $isHoriba = ($result->instrument_metadata['adapter'] ?? '') === 'horiba_es60';
             $allowedCodes = $isHoriba ? HoribaEs60::CODES : ($isBm850 ? self::BM850_CODES : ($isNp21 ? self::NP21_CODES : self::CODES));
-            if ($isHoriba && ($result->instrument_metadata['ranges_confirmed'] ?? false) && ! HoribaEs60::canUseAdultLimits($invoice->patient, (string) ($result->instrument_metadata['analyzer_sex'] ?? ''), $invoice->registration_date)) {
+            if ($isHoriba && ($result->instrument_metadata['ranges_confirmed'] ?? false) && ! HoribaEs60::canUseAdultLimits($invoice->patient, (string) ($result->instrument_metadata['analyzer_sex'] ?? ''), $invoice->registration_date ?? $invoice->created_at)) {
                 return $this->hold($result, 'HORIBA: تحقق من جنس المريض وعمره؛ الحدود المعتمدة للبالغين لا تطبق تلقائياً هنا.');
             }
             $rows = [];
