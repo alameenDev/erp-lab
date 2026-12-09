@@ -36,6 +36,35 @@ class HoribaAgeProfilesTest extends TestCase
         self::assertNull(HoribaEs60::selectProfile($this->patient('1990-01-01'),'M',null,true));
     }
 
+    public function test_estimated_ages_and_unknown_analyzer_gender(): void
+    {
+        $date = new \DateTimeImmutable('2026-12-09');
+        foreach ([[3,'Female','F','child'],[6,'Male','U','child'],[9,'Male','U','child'],[10,'Female','U','child'],[11,'Female','U','female'],[11,'Male','U','male'],[29,'Male','','male']] as [$age,$gender,$sex,$expected]) {
+            $p = $this->patient($date->modify("-$age years")->format('Y-m-d'),$gender,true);
+            $p->age = $age;
+            $p->ageUnit = (object) ['unit_name'=>'Years'];
+            $p->updated_at = $date;
+            self::assertSame($expected, HoribaEs60::selectProfile($p,$sex,$date,true));
+            if ($age < 18) self::assertNull(HoribaEs60::selectProfile($p,$sex,$date,false));
+        }
+        $p = $this->patient('2026-06-09','Female',true);
+        $p->age = 6;
+        $p->ageUnit = (object) ['unit_name'=>'Months'];
+        $p->updated_at = $date;
+        self::assertSame('child', HoribaEs60::selectProfile($p,'U',$date,true));
+        self::assertNull(HoribaEs60::selectProfile($p,'M',$date,true));
+        $p->ageUnit = null;
+        self::assertNull(HoribaEs60::selectProfile($p,'U',$date,true));
+        $p = $this->patient('2015-12-10','Male',true);
+        $p->age = 11;
+        $p->ageUnit = (object) ['unit_name'=>'Years'];
+        $p->updated_at = $date;
+        self::assertNull(HoribaEs60::selectProfile($p,'U',$date,true));
+        $p = $this->patient('1997-04-07','Male');
+        self::assertSame('male', HoribaEs60::selectProfile($p,'U',$date,true));
+        self::assertNull(HoribaEs60::selectProfile($p,'F',$date,true));
+    }
+
     public function test_ranges_and_research_only_parameters(): void
     {
         self::assertSame('4.3 - 11.9', HoribaEs60::referenceRange('WBC','child'));
