@@ -27,6 +27,73 @@ class HoribaEs60
         'PDW' => ['X-PDW', '%', '11.0', '18.0', '11.0', '18.0'],
     ];
 
+
+    // Transcribed from the supplied Child printout. Not a universal pediatric reference.
+    private const CHILD = [
+        'WBC' => ['4.3','11.9'], 'LYM%' => ['40.0','65.0'],
+        'MON%' => ['0.0','7.0'], 'GRA%' => ['30.0','60.0'],
+        'LYM#' => ['1.90','7.10'], 'MON#' => ['0.00','1.30'],
+        'GRA#' => ['1.30','10.30'], 'RBC' => ['4.20','5.30'],
+        'HGB' => ['11.6','14.8'], 'HCT' => ['35.0','46.0'],
+        'MCV' => ['76','88'], 'MCH' => ['23.0','35.0'],
+        'MCHC' => ['30.0','36.0'], 'RDW' => ['11.0','16.0'],
+        'PLT' => ['203','484'], 'MPV' => ['6.0','11.0'],
+        'THT' => ['0.150','0.500'], 'PDW' => ['11.0','18.0'],
+    ];
+
+    public static function researchOnly(string $code): bool
+    {
+        return in_array($code, ['THT', 'PDW'], true);
+    }
+
+    public static function expandedApproved($deviceId): bool
+    {
+        return in_array((string) $deviceId, array_map('trim', explode(',', (string) config('horiba.approved_expanded_device_ids', ''))), true);
+    }
+
+    /** Select using calendar dates at the invoice, not the current age or bridge-calculated flags. */
+    public static function selectProfile($patient, string $sex, $date, bool $expandedApproved): ?string
+    {
+        if (!$patient || !$patient->dob || !$date) return null;
+        $birth = new \DateTimeImmutable($patient->dob->format('Y-m-d'));
+        $at = new \DateTimeImmutable($date->format('Y-m-d'));
+        if ($at <= $birth) return null;
+        $years = $birth->diff($at)->y;
+        if ($years > 120) return null;
+        $gender = mb_strtolower(trim((string) ($patient->gender?->gender_type ?? '')));
+        $actual = in_array($gender, ['male','m','ذكر','الذكر'], true) ? 'M' : (in_array($gender, ['female','f','أنثى','انثى','الأنثى'], true) ? 'F' : '');
+        if (in_array($sex, ['M','F'], true) && $sex !== $actual) return null;
+        if ($years < 18 && (!$expandedApproved || $patient->dob_is_estimated)) return null;
+        if ($years < 11) return 'child';
+        // Preserve the existing sex-matching guard for sex-specific profiles.
+        if (!in_array($sex, ['M','F'], true) || $actual !== $sex) return null;
+        return $actual === 'M' ? 'male' : 'female';
+    }
+
+    public static function referenceRange(string $code, string $profile): string
+    {
+        if (!isset(self::PROFILE[$code])) return '';
+        if ($profile === 'child') return implode(' - ', self::CHILD[$code]);
+        if (!in_array($profile, ['male','female'], true)) return '';
+        $p = self::PROFILE[$code];
+        return $profile === 'male' ? $p[2].' - '.$p[3] : $p[4].' - '.$p[5];
+    }
+
+    /** Read analyzer-origin flags independently of the legacy bridge's calculated flags. */
+    public static function sourceFlags(string $raw): array
+    {
+        $flags = [];
+        foreach (preg_split('/\r\n|\r|\n/', $raw, -1, PREG_SPLIT_NO_EMPTY) as $line) {
+            $r = explode('|', $line);
+            if ($r[0] !== 'R') continue;
+            $code = explode('^', $r[2] ?? '')[3] ?? '';
+            if (in_array($code, self::CODES, true) && trim($r[6] ?? '') !== '') {
+                $flags[] = 'HORIBA instrument: '.$code.': '.trim($r[6]);
+            }
+        }
+        return $flags;
+    }
+
     public static function validate(array $data): bool
     {
         $lines = preg_split('/\r\n|\r|\n/', $data['raw_message'], -1, PREG_SPLIT_NO_EMPTY);
