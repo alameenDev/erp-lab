@@ -105,4 +105,42 @@ class AiVisualReportTest extends TestCase {
         Http::fake(function(){ $this->row->update(['result'=>'10']);return Http::response(['choices'=>[['finish_reason'=>'stop','message'=>['content'=>json_encode(['overview'=>'Summary','sections'=>[['key'=>'analysis-0','explanation'=>'Explanation','follow_up'=>'Follow up']],'design'=>'teal'])]]]]); });
         $this->postJson($this->url(),$payload)->assertStatus(409);$this->assertDatabaseCount('ai_visual_reports',0);
     }
+    public function test_provider_rejecting_openai_only_options_is_retried_with_portable_request(): void {
+        $payload=$this->payload();
+        Http::swap(new \Illuminate\Http\Client\Factory);
+        Http::preventStrayRequests();
+        Http::fake(function($r){
+            if(array_key_exists('store',$r->data()))return Http::response(['error'=>['message'=>'Unrecognized request argument supplied: store']],400);
+            $this->assertLessThanOrEqual(8000,$r['max_tokens']);
+            return Http::response(['choices'=>[['finish_reason'=>'stop','message'=>['content'=>json_encode(['overview'=>'Summary','sections'=>[['key'=>'analysis-0','explanation'=>'Explanation','follow_up'=>'Follow up']],'design'=>'teal'])]]]]);
+        });
+        $this->postJson($this->url(),$payload)->assertOk();
+        Http::assertSentCount(2);
+        $this->assertDatabaseCount('ai_visual_reports',1);
+    }
+    public function test_provider_failure_reason_is_shown_without_secrets(): void {
+        $payload=$this->payload();
+        Http::swap(new \Illuminate\Http\Client\Factory);
+        Http::preventStrayRequests();
+        Http::fake(fn()=>Http::response(['error'=>['message'=>'Incorrect API key provided: sk-PRIVATEKEY123456']],401));
+        $r=$this->postJson($this->url(),$payload)->assertUnprocessable();
+        $this->assertStringContainsString('401',$r->json('message'));
+        $this->assertStringContainsString('Incorrect API key',$r->json('message'));
+        $this->assertStringNotContainsString('PRIVATEKEY',$r->getContent());
+        Http::assertSentCount(1);
+        $this->assertDatabaseCount('ai_visual_reports',0);
+    }
+    public function test_wrapped_or_reordered_sections_are_accepted_but_missing_ones_are_not(): void {
+        $t=LabTest::create(['name'=>'Urea','unit'=>'mg/dL','lab_id_fk'=>$this->lab->id]);
+        InvoiceTestRel::create(['invoice_id_fk'=>$this->invoice->id,'test_id_fk'=>$t->id,'result'=>'30','is_done'=>true]);
+        $payload=$this->payload();
+        $sections=[['key'=>'analysis-1','explanation'=>'Second','follow_up'=>'Ask'],['key'=>'analysis-0','explanation'=>'First','follow_up'=>'Ask'],['key'=>'unknown','explanation'=>'Ignored','follow_up'=>'Ignored']];
+        $this->fake("Here is the JSON:\n```json\n".json_encode(['overview'=>'Summary','sections'=>$sections,'design'=>'minimal'])."\n```");
+        $r=$this->postJson($this->url(),$payload)->assertOk();
+        $this->assertSame(['analysis-0','analysis-1'],array_column($r->json('content.sections'),'key'));
+        $this->assertSame('First',$r->json('content.sections.0.explanation'));
+        $this->fake(json_encode(['overview'=>'Summary','sections'=>[$sections[0]],'design'=>'teal']));
+        $this->postJson($this->url(),$payload+['regenerate'=>true])->assertUnprocessable();
+        $this->assertDatabaseCount('ai_visual_reports',1);
+    }
 }
