@@ -29,7 +29,7 @@ class BridgeCbcService
             $device = LabDevice::whereKey($source->device_id_fk)->lockForUpdate()->first();
             $result = DeviceResult::whereKey($source->id)->lockForUpdate()->firstOrFail();
             if (! $device || ! $result->delivery_id ||
-                ! in_array($result->instrument_metadata['adapter'] ?? null, ['dxh500', 'np21h', 'bm850'], true)) {
+                ! in_array($result->instrument_metadata['adapter'] ?? null, ['dxh500', 'np21h', 'bm850', 'horiba_es60'], true)) {
                 return ['applied' => false, 'message' => 'هذه الرسالة ليست من ربط جهاز CBC مدعوم.'];
             }
             if ($result->status === 'applied' && ! $replace) {
@@ -109,7 +109,11 @@ class BridgeCbcService
 
             $isNp21 = ($result->instrument_metadata['adapter'] ?? '') === 'np21h';
             $isBm850 = ($result->instrument_metadata['adapter'] ?? '') === 'bm850';
-            $allowedCodes = $isBm850 ? self::BM850_CODES : ($isNp21 ? self::NP21_CODES : self::CODES);
+            $isHoriba = ($result->instrument_metadata['adapter'] ?? '') === 'horiba_es60';
+            $allowedCodes = $isHoriba ? HoribaEs60::CODES : ($isBm850 ? self::BM850_CODES : ($isNp21 ? self::NP21_CODES : self::CODES));
+            if ($isHoriba && ($result->instrument_metadata['ranges_confirmed'] ?? false) && ! HoribaEs60::canUseAdultLimits($invoice->patient, (string) ($result->instrument_metadata['analyzer_sex'] ?? ''), $invoice->registration_date)) {
+                return $this->hold($result, 'HORIBA: تحقق من جنس المريض وعمره؛ الحدود المعتمدة للبالغين لا تطبق تلقائياً هنا.');
+            }
             $rows = [];
             $seen = [];
             foreach ($result->parsed_results ?? [] as $observation) {
@@ -135,7 +139,10 @@ class BridgeCbcService
             if ($isNp21 && count($rows) !== 21) {
                 return $this->hold($result, 'NP-21H: يجب استلام 21 نتيجة CBC كاملة.');
             }
-            if ($isNp21 || $isBm850) {
+            if ($isHoriba && count($rows) !== 18) {
+                return $this->hold($result, 'HORIBA: يجب استلام 18 نتيجة CBC كاملة.');
+            }
+            if ($isNp21 || $isBm850 || $isHoriba) {
                 usort($rows, fn ($a, $b) => array_search($a['name'], $allowedCodes, true) <=> array_search($b['name'], $allowedCodes, true));
             }
             if (! $rows) {
