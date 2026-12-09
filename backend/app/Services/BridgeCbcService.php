@@ -111,8 +111,12 @@ class BridgeCbcService
             $isBm850 = ($result->instrument_metadata['adapter'] ?? '') === 'bm850';
             $isHoriba = ($result->instrument_metadata['adapter'] ?? '') === 'horiba_es60';
             $allowedCodes = $isHoriba ? HoribaEs60::CODES : ($isBm850 ? self::BM850_CODES : ($isNp21 ? self::NP21_CODES : self::CODES));
-            if ($isHoriba && ($result->instrument_metadata['ranges_confirmed'] ?? false) && ! HoribaEs60::canUseAdultLimits($invoice->patient, (string) ($result->instrument_metadata['analyzer_sex'] ?? ''), $invoice->registration_date ?? $invoice->created_at)) {
-                return $this->hold($result, 'HORIBA: تحقق من جنس المريض وعمره؛ الحدود المعتمدة للبالغين لا تطبق تلقائياً هنا.');
+            $horibaProfile = null;
+            if ($isHoriba && ($result->instrument_metadata['ranges_confirmed'] ?? false)) {
+                $horibaProfile = HoribaEs60::selectProfile($invoice->patient, (string) ($result->instrument_metadata['analyzer_sex'] ?? ''), $invoice->registration_date ?? $invoice->created_at, HoribaEs60::expandedApproved($device->id));
+                if ($horibaProfile === null) {
+                    return $this->hold($result, 'HORIBA: تحقق من تاريخ الميلاد والجنس واعتماد الحدود الخاصة بالعمر لهذا الجهاز.');
+                }
             }
             $rows = [];
             $seen = [];
@@ -126,11 +130,15 @@ class BridgeCbcService
                     return $this->hold($result, 'تحتوي الرسالة على كود فحص غير معروف أو مكرر؛ تحتاج مراجعة.');
                 }
                 $seen[$code] = true;
+                // HORIBA printout explicitly labels plateletcrit and PDW research-only.
+                if ($isHoriba && HoribaEs60::researchOnly($code)) continue;
                 $rows[] = [
                     'name' => $code, 'type' => 3,
                     'value' => (string) ($observation['value'] ?? ''),
                     'unit' => (string) ($observation['unit'] ?? ''),
-                    'reference_range' => (string) ($observation['reference_range'] ?? ''),
+                    'reference_range' => $isHoriba
+                        ? ($horibaProfile === null ? '' : HoribaEs60::referenceRange($code, $horibaProfile))
+                        : (string) ($observation['reference_range'] ?? ''),
                 ];
             }
             if ($isBm850 && count($rows) !== 22) {
@@ -139,7 +147,7 @@ class BridgeCbcService
             if ($isNp21 && count($rows) !== 21) {
                 return $this->hold($result, 'NP-21H: يجب استلام 21 نتيجة CBC كاملة.');
             }
-            if ($isHoriba && count($rows) !== 18) {
+            if ($isHoriba && (count($seen) !== 18 || count($rows) !== 16)) {
                 return $this->hold($result, 'HORIBA: يجب استلام 18 نتيجة CBC كاملة.');
             }
             if ($isNp21 || $isBm850 || $isHoriba) {
@@ -156,7 +164,11 @@ class BridgeCbcService
                     ['نتائج مستلمة من الجهاز؛ راجع هوية العينة وتنبيهات الجهاز قبل اعتماد التقرير.'],
                     array_column($result->instrument_metadata['comments'] ?? [], 'text'),
                     $result->instrument_metadata['warnings'] ?? [],
-                    array_map(fn ($o) => empty($o['flags']) ? '' : $o['test_code'].': '.$o['flags'], $result->parsed_results ?? [])
+                    $isHoriba
+                        ? array_merge(HoribaEs60::sourceFlags((string) $result->raw_message), [
+                            'HORIBA: profile '.($horibaProfile ?? 'unconfirmed').'; verify instrument patient type and age-specific limits. THT/PDW retained in device inbox only.',
+                        ])
+                        : array_map(fn ($o) => empty($o['flags']) ? '' : $o['test_code'].': '.$o['flags'], $result->parsed_results ?? [])
                 )))),
             ];
             // Preserve the source message; editable invoice rows generate the report snapshot.
@@ -187,6 +199,7 @@ class BridgeCbcService
             $rel->save();
             $invoice->update(['is_done'=>false, 'result_date'=>null, 'result_doc'=>null, 'pdf_qr_code'=>null]);
             $metadata = $result->instrument_metadata;
+            if ($isHoriba) $metadata['applied_reference_profile'] = $horibaProfile;
             if ($replace) {
                 $metadata['cbc_replacements'][] = [
                     'at' => now()->toISOString(), 'user_id' => auth()->id(),
