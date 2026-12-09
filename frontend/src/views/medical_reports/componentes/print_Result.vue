@@ -21,6 +21,7 @@ import { commentText, commentHtml, reportCommentsVisible, templateExtraComments 
 import ReportResultFlag from "./ReportResultFlag.vue";
 import ResultHistoryTable from '@/components/ResultHistoryTable.vue';
 import { isDeviceCbc, cbcHistoryLayout, cbcHistoryHtml, cbcSeparateHistory } from '@/utils/cbcResultHistory';
+import { cbcVisualHtml } from '@/utils/cbcVisualReport';
 import { reportHistoryRows } from '@/utils/resultHistory';
 import ReportPreviousResults from '@/components/ReportPreviousResults.vue';
 import ReportTableColumns from "./ReportTableColumns.vue";
@@ -278,7 +279,10 @@ const getTemplateHtml = (data) => {
   }
 
   // SECURITY: Sanitize template HTML to prevent XSS
-  const sanitizedHtml = cbcHistoryHtml(visibleTemplateFields(sanitizeHtml(templateHtml), data), printRecord.value, data, reportSettings.value);
+  const sanitizedHtml = visibleTemplateFields(cbcVisualHtml(
+    cbcHistoryHtml(sanitizeHtml(templateHtml), printRecord.value, data, reportSettings.value),
+    data, reportSettings.value,
+  ), data);
 
   return `
     <div class="custom-table-container">

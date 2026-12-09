@@ -50,10 +50,10 @@ try {
   await globalToggle().check();
   await page.waitForFunction(() => document.querySelectorAll('#Result th[data-cbc-last-result]').length === 3);
   for (const table of await page.locator('#Result .template-section table').all()) {
-    assert.deepEqual(await table.locator('thead th').allTextContents(), ['Test', 'Result', 'Last Result', 'Unit', 'Reference Range']);
+    assert.deepEqual(await table.locator('thead th').allTextContents(), ['Test', 'Result', 'Last Result', 'Unit', 'Reference Range', 'Flag']);
     assert.ok((await table.innerText()).includes('previous-unit'));
-    assert.equal(await table.locator('tbody tr').count(), 4);
-    assert.ok(await table.locator('tbody td:nth-child(2) span[style*="color"]').count(), 'current flags preserved');
+    assert.equal(await table.locator('[data-cbc-parameter]').count(), 4);
+    assert.equal(await table.locator('[data-cbc-flag]').count(), 4, 'current values have explicit range flags');
   }
   assert.equal(await page.locator('#Result .result-history').count(), 0);
   assert.equal(await page.locator('#Result .test-group-section').count(), 0, 'device CBC is not duplicated as an empty scalar group row');
@@ -106,7 +106,7 @@ try {
   await page.evaluate(() => { cbcFixture.longPanel(); cbcFixture.store.settings.print_black_white = false; });
   await page.locator('#cbcHistoryLayout').selectOption('inline');
   const long = await capture('full-panel-inline'); assert.ok(long.count >= 1);
-  assert.equal(await page.locator('#Result .template-section tbody tr').count(), 21);
+  assert.equal(await page.locator('#Result .template-section [data-cbc-parameter]').count(), 21);
   await page.evaluate(() => { cbcFixture.items()[0].show_unit = false; });
   await page.waitForFunction(() => !document.querySelector('#Result').textContent.includes('previous-unit'));
   assert.ok(!(await page.locator('#Result').innerText()).includes('current-unit'));

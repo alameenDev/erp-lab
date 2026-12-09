@@ -34,11 +34,11 @@ window.cbcFixture = {
     test.last_result = true; invoices.printRecord.tests = [test]; invoices.printRecord.test_groups = []; invoices.printRecord.packages = [];
     invoices.printRecord.result_history = cbcHistory([test]);
   },
-  prepare: async () => {
+  prepare: async ({ markers = true } = {}) => {
     report.value.beginCapture(); await nextTick(); await document.fonts.ready;
     // Inline markers verify separation in actual raster sheets, not just DOM flags.
     document.querySelectorAll('[data-fixture-marker]').forEach(node => node.remove());
-    if (!store.settings.print_black_white) for (const section of document.querySelectorAll('#Result .template-section, #Result .cbc-history-section')) {
+    if (markers && !store.settings.print_black_white) for (const section of document.querySelectorAll('#Result .template-section, #Result .cbc-history-section')) {
       const marker = document.createElement('div'); marker.dataset.fixtureMarker = 'true';
       marker.style.cssText = `width:100px;height:4px;background:${section.classList.contains('cbc-history-section') ? '#00ffff' : '#ff00ff'};`;
       section.prepend(marker);

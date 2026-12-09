@@ -162,7 +162,7 @@ export function reportKeepIntervals(target, rect, scale, headerPixels) {
   });
   const content = [...rows, ...Array.from(target.querySelectorAll('p,img,li,pre,blockquote'))
     .filter(node => !node.closest('thead,.section-header') && !rows.some(row => row.contains(node)))];
-  target.querySelectorAll('.section-header,h1,h2,h3,h4,h5,h6,caption').forEach(heading => {
+  target.querySelectorAll('.section-header,.cbc-section-heading,h1,h2,h3,h4,h5,h6,caption').forEach(heading => {
     const r = heading.getBoundingClientRect();
     const next = content.filter(node => node.getBoundingClientRect().height > 0 &&
       node.getBoundingClientRect().top >= r.bottom - 1)
@@ -250,7 +250,9 @@ export async function renderMedicalReportPages({ element, css, margins, backgrou
       const scale = canvas.height / rect.height;
       const pixelsPerMm = 96 / 25.4 * 2;
       const header = target.querySelector(':scope > thead');
-      const headerPixels = header ? Math.ceil((header.getBoundingClientRect().bottom - rect.top) * scale) : 0;
+      // Rounding up can include the first coloured body pixel in the repeated
+      // patient header when dense CBC rows produce a fractional raster scale.
+      const headerPixels = header ? Math.floor((header.getBoundingClientRect().bottom - rect.top) * scale) : 0;
       const geometry = reportGeometry(m, pixelsPerMm);
       const available = geometry.content.height - headerPixels;
       if (available <= 0) throw new Error('بيانات رأس التقرير تتجاوز المساحة المتاحة. قلّل الهوامش أو حجم الخط.');
