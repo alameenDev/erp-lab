@@ -58,7 +58,7 @@ class BridgeResultController extends DeviceResultController
             'parsed_results.*.research_only' => 'required|boolean',
             'parsed_results.*.raw_value' => 'present|nullable|string|max:1000',
             'instrument_metadata' => 'required|array',
-            'instrument_metadata.adapter' => 'required|in:dxh500,np21h,bm850',
+            'instrument_metadata.adapter' => 'required|in:dxh500,np21h,bm850,horiba_es60',
             'instrument_metadata.comments' => 'present|array|max:200',
             'instrument_metadata.comments.*.text' => 'required|string|max:2000',
             'instrument_metadata.comments.*.code' => 'nullable|string|max:100',
@@ -66,6 +66,10 @@ class BridgeResultController extends DeviceResultController
             'instrument_metadata.warnings' => 'present|array|max:200',
             'instrument_metadata.warnings.*' => 'string|max:2000',
             'instrument_metadata.orders' => 'present|array|max:200',
+            'instrument_metadata.analyzer_sex' => 'sometimes|nullable|string|max:10',
+            'instrument_metadata.reference_profile' => 'sometimes|string|max:100',
+            'instrument_metadata.ranges_confirmed' => 'sometimes|boolean',
+            'instrument_metadata.reference_source' => 'sometimes|string|max:100',
         ]);
         if ((int) $data['device_id'] !== $device->id) {
             return response()->json(['message' => 'Device identity does not match queued destination'], 409);
@@ -74,6 +78,9 @@ class BridgeResultController extends DeviceResultController
         if (strlen($data['raw_message']) > 65535 ||
             ! hash_equals(hash('sha256', $data['raw_message']), $data['delivery_id'])) {
             return response()->json(['message' => 'Invalid raw message digest or size'], 422);
+        }
+        if ($data['instrument_metadata']['adapter'] === 'horiba_es60' && ! \App\Services\HoribaEs60::validate($data)) {
+            return response()->json(['message' => 'Invalid HORIBA message, barcode, units, limits or parsed results'], 422);
         }
         if ($data['instrument_metadata']['adapter'] === 'np21h') {
             $lines = explode("\r", $data['raw_message']);
