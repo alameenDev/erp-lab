@@ -26,3 +26,13 @@ npm run build
 ```
 
 Browser fixtures contain synthetic records only. Screenshots are generated under `frontend/test-results/cbc-visual` and uploaded by the report-rendering CI workflow. Deployment requires rebuilding/publishing the frontend; no migration or device-bridge change is needed.
+
+## One-page fit (2026-12-10)
+
+A device CBC always starts its own sheet. If the whole CBC section — title, graphical summary, results, inline previous results, notes and comments — is taller than the space below the patient header, the renderer now shrinks it uniformly so it stays on that one sheet and is never split. A CBC that already fits keeps its normal size.
+
+The section is laid out wider by 1/scale, rasterized at scale × the normal resolution and placed back as one full-width image on the capture copy only. The visible report, saved HTML, values, units and ranges are unchanged; print, fast print, PDF and WhatsApp use the same pages. Monochrome and the modern/classic templates are supported.
+
+To keep text readable the scale never goes below 40% (`CBC_FIT_MIN_SCALE`). An extreme report beyond that limit continues onto the next sheet with nothing dropped. The separate-page previous-results section is not part of the fit.
+
+Validation: `node tests/cbc-single-page.browser.mjs` (normal size kept; 32-parameter CBC with history and a long comment fits one sheet; modern monochrome with history fits one sheet; floor behaviour).

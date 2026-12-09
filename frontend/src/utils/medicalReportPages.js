@@ -172,6 +172,65 @@ export function reportKeepIntervals(target, rect, scale, headerPixels) {
   return intervals;
 }
 
+// A device CBC is one isolated template section: it always starts its own
+// sheet. Keep the whole analysis (results, comments, inline history) on that
+// single sheet by scaling it uniformly when — and only when — it is taller than
+// the space below the repeated patient header. Short reports keep their normal
+// size. The section is laid out 1/scale wider, rasterized at scale × the normal
+// resolution and placed back as one full-width image, so it still spans the
+// content width and can never be sliced. Saved data and markup are unchanged
+// (this runs on the throw-away capture copy only).
+export const CBC_FIT_MIN_SCALE = 0.4;
+const CBC_FIT_SAFETY_PX = 12;
+export function cbcFitScale(natural, limit, minimum = CBC_FIT_MIN_SCALE) {
+  if (!(natural > 0) || !(limit > 0) || natural <= limit) return 1;
+  return Math.max(minimum, Math.min(1, limit / natural));
+}
+export async function fitCbcReportSections(target, capacity, html2canvas, rasterScale = 2) {
+  const doc = target.ownerDocument;
+  const header = target.querySelector(':scope > thead');
+  const bodyTop = header ? header.getBoundingClientRect().bottom : target.getBoundingClientRect().top;
+  const sections = Array.from(target.querySelectorAll('[data-report-section]'))
+    .filter(node => node.getBoundingClientRect().height > 0);
+  const fitted = [];
+  for (const section of target.querySelectorAll('.template-section')) {
+    if (!section.querySelector('.cbc-visual-report') || section.querySelector(':scope > .cbc-page-fit')) continue;
+    // Only the first section shares its sheet with content above it; every
+    // later isolated section starts exactly at a forced page break.
+    const offset = sections[0] === section ? Math.max(0, section.getBoundingClientRect().top - bodyTop) : 0;
+    const limit = capacity - offset - CBC_FIT_SAFETY_PX;
+    if (cbcFitScale(section.getBoundingClientRect().height, limit) === 1) continue;
+    const width = section.getBoundingClientRect().width;
+    const inner = doc.createElement('div');
+    inner.style.cssText = `display:flow-root;direction:${doc.defaultView.getComputedStyle(section).direction};`;
+    inner.append(...section.childNodes);
+    section.append(inner);
+    // A wider layout wraps less, so re-measure until the scale settles.
+    let scale = cbcFitScale(inner.getBoundingClientRect().height, limit);
+    for (let i = 0; i < 5; i++) {
+      inner.style.width = `${width / scale}px`;
+      const next = cbcFitScale(inner.getBoundingClientRect().height, limit);
+      if (Math.abs(next - scale) < 0.002) break;
+      scale = next;
+    }
+    inner.style.width = `${width / scale}px`;
+    const height = inner.getBoundingClientRect().height;
+    const canvas = await html2canvas(inner, { scale: rasterScale * scale, useCORS: true, allowTaint: false, logging: false, backgroundColor: null });
+    const img = doc.createElement('img');
+    img.alt = 'Complete Blood Count (CBC)';
+    img.className = 'cbc-page-fit';
+    img.dataset.cbcFitScale = scale.toFixed(3);
+    img.style.cssText = `display:block;width:${width}px;height:${Math.floor(height * scale)}px;max-width:none;margin:0;`;
+    const loaded = new Promise(resolve => { img.onload = resolve; img.onerror = resolve; });
+    img.src = canvas.toDataURL('image/png');
+    await loaded;
+    inner.remove();
+    section.append(img);
+    fitted.push(scale);
+  }
+  return fitted;
+}
+
 // A moved block can end exactly at the page limit while its CSS bottom margin
 // extends beyond it. Trailing white/transparent pixels must not create another
 // sheet containing only the repeated patient header. Inspect the source, before
@@ -236,6 +295,9 @@ export async function renderMedicalReportPages({ element, css, margins, backgrou
       // sheet height before rasterizing; never split/crop a scanned PDF page.
       const pageWidthScale = 96 / 25.4;
       const sheetHeight = reportGeometry(m, pageWidthScale).content.height;
+      const thead = target.querySelector(':scope > thead');
+      const headerHeight = thead ? thead.getBoundingClientRect().bottom - target.getBoundingClientRect().top : 0;
+      await fitCbcReportSections(target, sheetHeight - headerHeight, html2canvas);
       const top = target.getBoundingClientRect().top;
       for (const img of target.querySelectorAll('.report-attachment img')) {
         const usedHeight = img.getBoundingClientRect().top - top;
