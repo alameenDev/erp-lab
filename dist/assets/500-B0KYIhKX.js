@@ -1,1 +1,0 @@
-import{_ as o}from"./ErrorPage-B7JaSalV.js";import{M as t,i as r}from"./vue-vendor-DX7K34Wa.js";import"./index-BuUOXog9.js";import"./utils-B9Lns4VQ.js";import"./pdf-libs-Dz49GUjA.js";import"./qrcode-1kl_Le-Q.js";import"./chart-CH5GMtqH.js";const u={__name:"500",setup(a){return(e,m)=>(r(),t(o,{code:"500","show-back-button":!1}))}};export{u as default};
