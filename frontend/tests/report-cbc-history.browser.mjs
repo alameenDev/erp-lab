@@ -51,7 +51,12 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('#Result th[data-cbc-last-result]').length === 3);
   for (const table of await page.locator('#Result .template-section table').all()) {
     assert.deepEqual(await table.locator('thead th').allTextContents(), ['Test', 'Result', 'Last Result', 'Unit', 'Reference Range', 'Flag']);
-    assert.ok((await table.innerText()).includes('previous-unit'));
+    // Last Result is one line: "value (dd/mm/yyyy)" — the unit has its own column.
+    assert.ok(!(await table.innerText()).includes('previous-unit'), 'previous unit is not repeated in Last Result');
+    for (const cell of await table.locator('tbody td[data-cbc-last-result]').all()) {
+      assert.match((await cell.innerText()).trim(), /^(OLD-\S+ \(\d{2}\/\d{2}\/\d{4}\)|—)$/);
+      assert.equal(await cell.evaluate(node => getComputedStyle(node).whiteSpace), 'nowrap');
+    }
     assert.equal(await table.locator('[data-cbc-parameter]').count(), 4);
     assert.equal(await table.locator('[data-cbc-flag]').count(), 4, 'current values have explicit range flags');
   }
