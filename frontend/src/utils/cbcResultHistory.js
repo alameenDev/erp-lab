@@ -1,5 +1,4 @@
 import { resultHistoryRows, reportHistoryRows, historyDisplayDate } from './resultHistory.js';
-import { showsUnit } from './testFieldVisibility.js';
 
 export const isDeviceCbc = item => item?.content?.bridge_cbc === true;
 export const cbcHistoryLayout = settings => settings?.print_table_config?.cbc_previous_results_layout === 'separate_page' ? 'separate_page' : 'inline';
@@ -52,19 +51,18 @@ export function cbcHistoryHtml(html, record, item, settings = {}) {
   for (const body of table.tBodies) for (const row of body.rows) {
     if (row.cells.length < 2) continue;
     const previous = cbcPreviousResult(record, item, row.cells[0].textContent, settings);
-    const cell = document.createElement('td'); cell.dataset.cbcLastResult = 'true'; cell.style.cssText = cellStyle;
-    const value = document.createElement('div'); value.style.fontWeight = '600';
+    // One line only: value then (date). The unit is already in its own column,
+    // and a wrapped second line makes every CBC row taller and shrinks the A4 fit.
+    const cell = document.createElement('td'); cell.dataset.cbcLastResult = 'true';
+    cell.style.cssText = cellStyle.replace('overflow-wrap:anywhere;', 'white-space:nowrap;');
+    const value = document.createElement('span'); value.style.fontWeight = '600';
     value.textContent = previous?.ambiguous ? 'Multiple prior results' : previous ? String(previous.value) : '—';
     cell.append(value);
     if (previous && !previous.ambiguous) {
-      if (showsUnit(item) && previous.unit) {
-        const unit = document.createElement('small'); unit.textContent = previous.unit; unit.style.display = 'block'; cell.append(unit);
-      }
-      const time = document.createElement('time'); time.textContent = historyDisplayDate(previous.date);
-      time.dateTime = previous.date || ''; time.style.cssText = 'display:block;font-size:9px;color:#475569;'; cell.append(time);
-      if (previous.date_source === 'registration') {
-        const note = document.createElement('small'); note.textContent = 'Registration date'; note.style.display = 'block'; cell.append(note);
-      }
+      const time = document.createElement('time'); time.textContent = ` (${historyDisplayDate(previous.date)})`;
+      time.dateTime = previous.date || ''; time.style.cssText = 'font-size:9px;color:#475569;';
+      if (previous.date_source === 'registration') time.title = 'Registration date';
+      cell.append(time);
     }
     row.cells[1].after(cell);
   }
