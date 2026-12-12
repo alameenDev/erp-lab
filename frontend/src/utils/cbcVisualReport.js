@@ -124,6 +124,8 @@ export function cbcVisualHtml(html, item, settings = {}) {
     for (const [index, cell] of [...entry.row.cells].entries()) {
       cell.style.cssText = `border:0!important;border-bottom:1px solid #e6eded!important;padding:2px 10px!important;line-height:1.3;vertical-align:middle;overflow-wrap:anywhere;text-align:${index === 1 ? 'right' : 'left'};`;
       if (index <= 1) cell.style.setProperty('font-weight', index === 1 ? '700' : '500', 'important');
+      // Last Result stays on one line ("value (date)") so rows never grow taller.
+      if (cell.dataset.cbcLastResult) { cell.style.removeProperty('overflow-wrap'); cell.style.setProperty('white-space', 'nowrap'); }
       // Remove legacy high-only colouring. Direction now has an explicit flag,
       // and the saved source value/precision is never reformatted.
       if (index === 1) for (const span of cell.querySelectorAll('[style]')) span.style.removeProperty('color');
