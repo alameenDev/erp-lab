@@ -124,6 +124,7 @@ _axios.interceptors.response.use(
         break;
 
       case 422:
+        if (error.config?.inlineValidation) break;
         showToast(Object.values(error.response.data?.errors || {}).flat()[0] || error.response.data?.message || "تحقق من البيانات المدخلة", "error");
         break;
 
