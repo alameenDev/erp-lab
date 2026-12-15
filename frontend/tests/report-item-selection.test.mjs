@@ -56,3 +56,11 @@ test('formula-only definitions become selectable output rows and empty container
   const result = selectReportItems(record, { selectedKeys: ['test_groups:0/tests:1'] });
   assert.equal(result.test_groups[0].tests[0].name, 'B'); assert.equal(reportFormulaValue(result.test_groups[0],result.test_groups[0].formula[0]), 1);
 });
+test('attachments follow the chosen indexes; omitted list keeps them all', () => {
+  const record = { ...selectionSample(), attachments: [{ name: 'A', file: 'https://x/a.pdf' }, { name: 'B', file: 'https://x/b.png' }, { name: 'C', file: 'https://x/c.pdf' }] };
+  const keys = reportSelectionModel(record).keys, before = JSON.stringify(record);
+  assert.deepEqual(selectReportItems(record, { selectedKeys: keys, attachments: [0, 2] }).attachments.map(a => a.name), ['A', 'C']);
+  assert.deepEqual(selectReportItems(record, { selectedKeys: keys, attachments: [] }).attachments, []);
+  assert.equal('attachments' in selectReportItems(record, { selectedKeys: keys }), false, 'older callers leave attachments untouched');
+  assert.equal(JSON.stringify(record), before, 'the source record is not modified');
+});

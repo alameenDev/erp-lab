@@ -301,6 +301,7 @@ const handlePrintSelection = async (selection) => {
     packages: [...(printRecord.value.packages || [])],
     test_groups: [...(printRecord.value.test_groups || [])],
     suppress_report_qr: printRecord.value.suppress_report_qr,
+    attachments: printRecord.value.attachments,
   };
 
   try {
@@ -343,6 +344,7 @@ const handlePrintSelection = async (selection) => {
     printRecord.value.packages = original.packages;
     printRecord.value.test_groups = original.test_groups;
     printRecord.value.suppress_report_qr = original.suppress_report_qr;
+    printRecord.value.attachments = original.attachments;
     reportActionBusy.value = false;
   }
 };

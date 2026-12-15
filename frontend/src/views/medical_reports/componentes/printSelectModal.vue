@@ -50,6 +50,23 @@ const visibleSections = computed(() => sections.value.map(section => ({ ...secti
 })).filter(section => section.visible.length));
 const sectionKeys = section => section.nodes.flatMap(reportNodeKeys);
 const sectionCount = section => sectionKeys(section).filter(k => selected.value.has(k)).length;
+// Attachments are optional pages after the results; all start selected.
+const attachments = computed(() => (Array.isArray(snapshot.value.attachments) ? snapshot.value.attachments : [])
+  .map((item, index) => ({ index, label: attachmentLabel(item, index) })));
+const selectedAttachments = ref(new Set());
+function attachmentLabel(item, index) {
+  const name = typeof item?.name === 'string' ? item.name.trim() : '';
+  if (name) return name;
+  const file = typeof item?.file === 'string' ? decodeURIComponent(item.file.split('?')[0].split('/').pop() || '') : '';
+  return file || `مرفق ${index + 1}`;
+}
+function toggleAttachment(index) {
+  if (props.busy) return;
+  const next = new Set(selectedAttachments.value);
+  next.has(index) ? next.delete(index) : next.add(index);
+  selectedAttachments.value = next;
+}
+function setAllAttachments(on) { if (!props.busy) selectedAttachments.value = new Set(on ? attachments.value.map(a => a.index) : []); }
 
 watch(() => props.modelValue, open => {
   if (!open) { aiVisible.value = false; return; }
@@ -60,6 +77,7 @@ watch(() => props.modelValue, open => {
   initializeFormChoice();
   phone.value = printRecord.value?.patient?.phone || "";
   selected.value = new Set(allKeys.value);
+  selectedAttachments.value = new Set(attachments.value.map(a => a.index));
 }, { immediate: true });
 function toggle(keys) {
   if (props.busy) return;
@@ -76,6 +94,7 @@ function execute(nextAction = action.value) {
   emit("execute", {
     tests: chosen("tests"), cultures: chosen("cultures"), testGroups: chosen("test_groups"), packages: chosen("packages"),
     selectedKeys: [...selected.value],
+    attachments: attachments.value.map(a => a.index).filter(i => selectedAttachments.value.has(i)),
     action: nextAction, withBackground: props.hasBackground && Boolean(withBackground.value), phone: phone.value.trim(),
   });
 }
@@ -114,6 +133,16 @@ function execute(nextAction = action.value) {
             </template>
             <p v-if="!visibleSections.length" class="p-6 text-center text-sm text-slate-500">لا توجد عناصر تطابق البحث.</p>
           </div>
+          <div v-if="attachments.length" class="mt-5 rounded-xl border border-slate-200" data-report-attachment-choices>
+            <div class="flex items-center justify-between bg-slate-50 px-4 py-2 text-sm font-semibold text-slate-700">
+              <span>المرفقات ({{ selectedAttachments.size }}/{{ attachments.length }})</span>
+              <button type="button" :disabled="busy" class="text-blue-700" @click="setAllAttachments(selectedAttachments.size !== attachments.length)">{{ selectedAttachments.size === attachments.length ? 'إلغاء تحديد المرفقات' : 'تحديد كل المرفقات' }}</button>
+            </div>
+            <label v-for="item in attachments" :key="item.index" class="flex cursor-pointer items-center gap-3 border-t border-slate-100 px-4 py-2.5 text-sm hover:bg-slate-50">
+              <input type="checkbox" class="accent-blue-600" :checked="selectedAttachments.has(item.index)" :disabled="busy" @change="toggleAttachment(item.index)" />
+              <span dir="auto" class="min-w-0 flex-1 break-words">📎 {{ item.label }}</span>
+            </label>
+          </div>
           <h3 class="mb-3 mt-5 text-sm font-bold text-slate-800">طريقة الإخراج</h3>
           <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-6">
             <template v-for="option in [{ key:'print', title:'طباعة مباشرة', hint:'إرسال التقرير للطابعة' }, { key:'download', title:'حفظ PDF', hint:'تنزيل التقرير كملف' }, { key:'whatsapp', title:'إرسال واتساب', hint:'رابط البوابة وملف PDF للإرفاق' }, { key:'print-download', title:'طباعة + حفظ', hint:'طباعة وتنزيل PDF' }, { key:'whatsapp-download', title:'حفظ + إرسال', hint:'حفظ PDF وفتح واتساب' }]" :key="option.key"><label class="cursor-pointer rounded-xl border p-3 text-sm" :class="[action === option.key ? 'border-blue-600 bg-blue-50' : 'border-slate-200', sharing(option.key) && !canShare ? 'opacity-50' : '']">
@@ -125,7 +154,7 @@ function execute(nextAction = action.value) {
           <div class="mt-4 grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
             <label v-if="sharing(action)" class="text-sm font-medium text-slate-700">رقم هاتف المريض المسجل<input :value="phone" type="tel" dir="ltr" readonly class="mt-1 block w-full rounded-lg border border-slate-200 bg-slate-100 px-3 py-2" /></label>
             <label v-if="hasBackground" class="flex items-center gap-2 text-sm text-slate-700"><input v-model="withBackground" type="checkbox" class="accent-blue-600" /> الطباعة على فورمة المختبر</label>
-            <p class="text-xs text-slate-500 sm:col-span-2">تظهر العناصر المحددة فقط في المعاينة والطباعة والحفظ وملف الواتساب. تُسجّل الحالة بعد تنفيذ الإجراء. الفورمة والتنسيق المحددان يُطبّقان على المعاينة والطباعة والحفظ وملف الواتساب بنفس الشكل.</p>
+            <p class="text-xs text-slate-500 sm:col-span-2">تظهر العناصر والمرفقات المحددة فقط في المعاينة والطباعة والحفظ وملف الواتساب. تُسجّل الحالة بعد تنفيذ الإجراء. الفورمة والتنسيق المحددان يُطبّقان على المعاينة والطباعة والحفظ وملف الواتساب بنفس الشكل.</p>
             <p v-if="sharing(action)" class="text-xs text-slate-500 sm:col-span-2">يُنزل ملف PDF بالعناصر المحددة وتُفتح محادثة الرقم المسجل. عند اختيار جزء من التقرير لا يُضاف رابط البوابة الذي يعرض باقي النتائج. أرفق الملف بالمحادثة واضغط إرسال؛ واتساب لا يرفق الملفات تلقائياً من رابط wa.me.</p>
           </div>
         </div>
