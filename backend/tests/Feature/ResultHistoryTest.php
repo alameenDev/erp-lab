@@ -74,4 +74,22 @@ class ResultHistoryTest extends TestCase
         $this->assertSame('same-name',$history['test_'.$sameName->id][0]['value']);
         $this->assertSame([],app(ResultHistoryService::class)->forInvoice(new Invoice()));
     }
+
+    public function test_components_without_their_own_unit_do_not_inherit_the_parent_unit(): void
+    {
+        $this->seed(ReferenceDataSeeder::class);
+        $lab = User::create(['name'=>'Lab','email'=>'gue-history@example.test','password'=>'secret-password-123','role_id'=>2]);
+        $person = User::create(['name'=>'Patient','email'=>'gue-patient@example.test','password'=>'secret-password-123','role_id'=>6]);
+        $patient = Patient::create(['user_id'=>$person->id,'creator_id'=>$lab->id,'code'=>'G-1']);
+        $gue = LabTest::create(['name'=>'G.U.E','unit'=>'Mg','lab_id_fk'=>$lab->id]);
+        $old = Invoice::create(['lab_id_fk'=>$lab->id,'patient_id_fk'=>$patient->id,'is_done'=>true,'result_date'=>'2026-11-22']);
+        $old->forceFill(['created_at'=>'2026-11-22'])->save();
+        InvoiceTestRel::create(['invoice_id_fk'=>$old->id,'test_id_fk'=>$gue->id,'is_done'=>true,
+            'sub_tests'=>[['name'=>'Appearance','value'=>'Yellow/Turbid'],['name'=>'Glucose','value'=>'5.4','unit'=>'mmol/L']]]);
+        $current = Invoice::create(['lab_id_fk'=>$lab->id,'patient_id_fk'=>$patient->id,'is_done'=>true,'result_date'=>'2026-12-13']);
+        $current->forceFill(['created_at'=>'2026-12-13'])->save();
+        $rows = collect(app(ResultHistoryService::class)->forInvoice($current)['test_'.$gue->id])->keyBy('field');
+        $this->assertSame('', $rows['Appearance']['unit'], 'G.U.E "Mg" is not shown for Appearance');
+        $this->assertSame('mmol/L', $rows['Glucose']['unit'], 'a component keeps its own unit');
+    }
 }

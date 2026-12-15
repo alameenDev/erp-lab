@@ -41,7 +41,9 @@ class ResultTrendService
                         foreach ($this->decode($item[$field] ?? []) as $part) {
                             if (! is_array($part)) continue;
                             $label = trim((string) ($part['name'] ?? $part['attribute_name'] ?? ''));
-                            if ($label !== '') $append($field.':'.mb_strtolower($label), $label, $part[$valueKey] ?? null, $part['unit'] ?? $item['unit'] ?? '', $part['test_reference_ranges'] ?? $part['sup_test_reference_options'] ?? []);
+                            // A component has its own unit or none; the parent test's unit (e.g. "Mg" on G.U.E)
+                            // does not describe Appearance, PH or Pus Cells.
+                            if ($label !== '') $append($field.':'.mb_strtolower($label), $label, $part[$valueKey] ?? null, $part['unit'] ?? '', $part['test_reference_ranges'] ?? $part['sup_test_reference_options'] ?? []);
                         }
                     }
                 };
