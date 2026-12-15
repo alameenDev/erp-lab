@@ -2612,7 +2612,7 @@ const handlePrintSelection = async (selection) => {
   const original = {
     tests: [...(printRecord.value.tests || [])], cultures: [...(printRecord.value.cultures || [])],
     packages: [...(printRecord.value.packages || [])], test_groups: [...(printRecord.value.test_groups || [])],
-    suppress_report_qr: printRecord.value.suppress_report_qr,
+    suppress_report_qr: printRecord.value.suppress_report_qr, attachments: printRecord.value.attachments,
   };
   try {
     Object.assign(printRecord.value, selectReportItems(printRecord.value, selection));

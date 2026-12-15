@@ -103,6 +103,12 @@ export function selectReportItems(record, selection) {
     return [['tests','cultures'].includes(section.key) ? parent : filterParent(parent, node.key, section.key === 'packages')];
   });
   result.suppress_report_qr = Boolean(record?.suppress_report_qr);
+  // Attachments are chosen by their position in record.attachments. Omitting the
+  // list keeps every attachment (older callers); an empty list removes them all.
+  if (Array.isArray(selection.attachments)) {
+    const chosen = new Set(selection.attachments);
+    result.attachments = (record?.attachments || []).filter((_, i) => chosen.has(i));
+  }
   // General comments can describe an omitted analysis. Include them only when
   // every analysis in that section is selected; per-test comments travel with rows.
   for (const [field, comments] of [['tests', ['tests_comment']], ['cultures', ['cultures_comment']], ['packages', ['package_comment', 'package_comments']]]) {
