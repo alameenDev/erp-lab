@@ -672,6 +672,7 @@ class InvoiceController extends Controller
             'fromLab:id,name',
             'contract:id,name',
             'signedBy:id,name',
+            'referral:id,name',
             'paidDetails.paymentMethod:id,name',
             'discountType:id,type',
         ];
@@ -693,6 +694,10 @@ class InvoiceController extends Controller
             'contract' => $invoice->contract,
             'contract_id_fk' => $invoice->contract_id_fk,
             'signed_by' => $invoice->signedBy,
+            // Who sent the patient: a referring lab (from_lab) takes precedence over a doctor.
+            'referral_source' => $invoice->from_lab_id_fk
+                ? ['type' => 'lab', 'name' => $invoice->fromLab?->name]
+                : ($invoice->referral_id_fk ? ['type' => 'doctor', 'name' => $invoice->referral?->name] : null),
             'is_signed' => $invoice->is_signed == 1,
             'is_done' => $invoice->is_done == 1,
             'sent_to_patient' => $invoice->sent_to_patient == 1,

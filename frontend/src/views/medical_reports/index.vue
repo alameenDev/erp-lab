@@ -754,7 +754,7 @@ onMounted(async () => {
                 <th class="px-5 py-4 text-start text-xs font-semibold text-slate-600 uppercase tracking-wider">{{ t("Created_By") }}</th>
                 <th v-if="contracts?.length" class="px-5 py-4 text-start text-xs font-semibold text-slate-600 uppercase tracking-wider">{{ t("contract") }}</th>
                 <th v-if="!patientId" class="px-5 py-4 text-start text-xs font-semibold text-slate-600 uppercase tracking-wider">{{ t("Barcode") }}</th>
-                <th class="px-5 py-4 text-start text-xs font-semibold text-slate-600 uppercase tracking-wider">{{ t("sign_by") }}</th>
+                <th class="px-5 py-4 text-start text-xs font-semibold text-slate-600 uppercase tracking-wider">{{ t("referral") }}</th>
                 <th class="px-5 py-4 text-start text-xs font-semibold text-slate-600 uppercase tracking-wider">{{ t("theStatus") }}</th>
                 <th class="px-5 py-4 text-start text-xs font-semibold text-slate-600 uppercase tracking-wider">حالة إجراء التقرير</th>
                 <th class="px-5 py-4 text-start text-xs font-semibold text-slate-600 uppercase tracking-wider">{{ t("actions") }}</th>
@@ -788,7 +788,13 @@ onMounted(async () => {
                     <BarcodeComponent :value="item.barcode" />
                   </button>
                 </td>
-                <td class="px-5 py-4 text-sm text-slate-600">{{ item.signed_by?.name || '-' }}</td>
+                <td class="px-5 py-4 text-sm text-slate-600" data-report-referral>
+                  <template v-if="item.referral_source">
+                    <span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold" :class="item.referral_source.type === 'lab' ? 'bg-violet-50 text-violet-700' : 'bg-sky-50 text-sky-700'">{{ item.referral_source.type === 'lab' ? (t('referral_lab') || 'مختبر محيل') : (t('referral_doctor') || 'طبيب محيل') }}</span>
+                    <span class="block mt-1 font-medium text-slate-700">{{ item.referral_source.name || '-' }}</span>
+                  </template>
+                  <span v-else class="text-slate-400">-</span>
+                </td>
                 <td class="px-5 py-4">
                   <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold" :class="item.is_done ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'">
                     <span class="w-2 h-2 rounded-full" :class="item.is_done ? 'bg-green-500' : 'bg-amber-500'"></span>

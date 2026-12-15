@@ -293,6 +293,8 @@
   "theStatus": "الحالة",
   "pationtHistory": "سجل المريض",
   "sign_by": "وقع من قبل",
+  "referral_lab": "مختبر محيل",
+  "referral_doctor": "طبيب محيل",
   "invoice_in_Date": "فاتورة بتاريخ",
   "print_work_sheet": "طباعة ورقة العمل",
   "print_normal": "طباعة عادية",
