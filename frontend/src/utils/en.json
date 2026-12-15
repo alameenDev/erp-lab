@@ -291,6 +291,8 @@
   "theStatus": "the Status",
   "pationtHistory": "Patient History",
   "sign_by": "sign by",
+  "referral_lab": "Referring lab",
+  "referral_doctor": "Referring doctor",
   "invoice_in_Date": "invoice in Date",
   "print_work_sheet": "print work sheet",
   "print_normal": "Print Normal",
