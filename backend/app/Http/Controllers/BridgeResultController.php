@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\DeviceResult;
 use App\Models\Invoice;
 use App\Models\LabDevice;
+use App\Services\MadinaDh3x;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -21,12 +22,20 @@ class BridgeResultController extends DeviceResultController
         if (! Schema::hasColumns('device_results', ['delivery_id', 'delivery_hash', 'instrument_metadata'])) {
             return response()->json(['message' => 'Bridge database migration is required'], 503);
         }
-        $device->update(['last_seen_at' => now(), 'status' => 'online']);
         $settings = $device->bridgeSettings();
+        $madina = $settings['adapter'] === MadinaDh3x::ADAPTER;
+        if ($madina && !MadinaDh3x::permits($device->lab_id_fk)) {
+            return response()->json(['message' => 'Incorrect DH3x laboratory'], 403);
+        }
+        if ($madina && !MadinaDh3x::supportsPng()) {
+            return response()->json(['message' => 'Enable PHP GD with PNG support for DH3x'], 503);
+        }
+        $device->update(['last_seen_at' => now(), 'status' => 'online']);
 
         return response()->json([
             'protocol' => 'labbridge-v1', 'device_id' => $device->id,
-            'device_name' => $device->name, 'lab_id' => $device->lab_id_fk, 'lab_name' => $device->lab?->name,
+            'madina_histograms' => $madina,
+            'device_name' => $device->name, 'lab_id' => (int) $device->lab_id_fk, 'lab_name' => $device->lab?->name,
             'idempotency' => true, 'adapters' => [$settings['adapter']],
             'storage' => 'device_results', 'automatic_invoice_apply' => $settings['automatic_invoice_apply'],
             'cbc_interface_code' => $settings['cbc_interface_code'],
@@ -58,7 +67,7 @@ class BridgeResultController extends DeviceResultController
             'parsed_results.*.research_only' => 'required|boolean',
             'parsed_results.*.raw_value' => 'present|nullable|string|max:1000',
             'instrument_metadata' => 'required|array',
-            'instrument_metadata.adapter' => 'required|in:dxh500,np21h,bm850,horiba_es60',
+            'instrument_metadata.adapter' => 'required|in:dxh500,np21h,bm850,horiba_es60,madina_dh3x',
             'instrument_metadata.comments' => 'present|array|max:200',
             'instrument_metadata.comments.*.text' => 'required|string|max:2000',
             'instrument_metadata.comments.*.code' => 'nullable|string|max:100',
@@ -78,6 +87,20 @@ class BridgeResultController extends DeviceResultController
         if (strlen($data['raw_message']) > 65535 ||
             ! hash_equals(hash('sha256', $data['raw_message']), $data['delivery_id'])) {
             return response()->json(['message' => 'Invalid raw message digest or size'], 422);
+        }
+        unset($data['instrument_metadata']['dh3x_histograms'], $data['instrument_metadata']['dh3x_hold'], $data['instrument_metadata']['dh3x_identity']);
+        if ($data['instrument_metadata']['adapter'] === MadinaDh3x::ADAPTER) {
+            if ($device->bridgeSettings()['adapter'] !== MadinaDh3x::ADAPTER || !MadinaDh3x::permits($device->lab_id_fk)) {
+                return response()->json(['message' => 'Wrong DH3x device or laboratory'], 403);
+            }
+            if (!MadinaDh3x::supportsPng()) {
+                return response()->json(['message' => 'Enable PHP GD with PNG support for DH3x'], 503);
+            }
+            try {
+                $data = MadinaDh3x::verify($data);
+            } catch (\InvalidArgumentException $e) {
+                return response()->json(['message' => $e->getMessage()], 422);
+            }
         }
         if ($data['instrument_metadata']['adapter'] === 'horiba_es60' && ! \App\Services\HoribaEs60::validate($data)) {
             return response()->json(['message' => 'Invalid HORIBA message, barcode, units, limits or parsed results'], 422);
@@ -153,6 +176,14 @@ class BridgeResultController extends DeviceResultController
             if (! $locked || ! hash_equals($locked->api_token, $device->api_token)) {
                 return response()->json(['message' => 'Device was removed or token changed'], 401);
             }
+            if ($data['instrument_metadata']['adapter'] === MadinaDh3x::ADAPTER) {
+                if ($locked->bridgeSettings()['adapter'] !== MadinaDh3x::ADAPTER || !MadinaDh3x::permits($locked->lab_id_fk)) {
+                    return response()->json(['message' => 'DH3x settings changed'], 409);
+                }
+                $prior = DeviceResult::where('device_id_fk', $locked->id)
+                    ->where('instrument_metadata->dh3x_identity', $data['instrument_metadata']['dh3x_identity'])->first();
+                if ($prior) return $this->receipt($prior, true, $data['delivery_id']);
+            }
             $prior = DeviceResult::where('device_id_fk', $device->id)
                 ->where('delivery_id', $data['delivery_id'])->first();
             if ($prior) {
@@ -213,6 +244,8 @@ class BridgeResultController extends DeviceResultController
             'delivery_id' => $requestDeliveryId ?? $result->delivery_id, 'stored_delivery_id' => $result->delivery_id, 'device_id' => $result->device_id_fk,
             'id' => $result->id, 'status' => $result->status,
             'invoice_matched' => (bool) $result->invoice_id_fk,
+            'histogram_count' => count($result->instrument_metadata['dh3x_histograms'] ?? []),
+            'held' => !empty($result->error_message) || !empty($result->instrument_metadata['dh3x_hold']),
         ], $duplicate ? 200 : 201);
     }
 }

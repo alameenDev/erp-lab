@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\LabDevice;
 use App\Models\User;
+use App\Services\MadinaDh3x;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Arr;
@@ -22,9 +23,11 @@ class LabDeviceController extends Controller
         if ($user->role_id != 1) {
             $labs->whereIn('id', $this->getTenantUserIds());
         }
+        $labs = $labs->orderBy('name')->get(['id', 'name']);
+        $madinaId = MadinaDh3x::ownerId();
         return response()->json([
-            'profiles' => LabDevice::bridgeProfiles(),
-            'labs' => $labs->orderBy('name')->get(['id', 'name']),
+            'profiles' => LabDevice::bridgeProfiles($madinaId && $labs->contains('id', $madinaId) ? $madinaId : null),
+            'labs' => $labs,
             'can_select_lab' => $user->role_id == 1,
         ]);
     }
@@ -42,7 +45,7 @@ class LabDeviceController extends Controller
             'connection_config.baud_rate' => 'nullable|integer|in:9600,19200,38400,57600,115200',
             'connection_config.ip' => 'nullable|ip',
             'connection_config.port' => 'nullable|integer|min:1|max:65535',
-            'connection_config.bridge_adapter' => 'sometimes|required|in:dxh500,np21h,bm850,horiba_es60',
+            'connection_config.bridge_adapter' => 'sometimes|required|in:dxh500,np21h,bm850,horiba_es60,madina_dh3x',
             'connection_config.cbc_interface_code' => 'sometimes|required|string|max:100|regex:/^[A-Za-z0-9_.-]+$/',
             'connection_config.automatic_invoice_apply' => 'sometimes|required|boolean',
         ];
@@ -119,6 +122,9 @@ class LabDeviceController extends Controller
             }
         }
 
+        if (($validated['connection_config']['bridge_adapter'] ?? '') === MadinaDh3x::ADAPTER && !MadinaDh3x::permits($labOwnerId)) {
+            return response()->json(['message' => 'هذا الربط مخصص لمختبر المدينة الطبي الحديث فقط.'], 403);
+        }
         // Limit devices per lab (max 50)
         $existingCount = LabDevice::where('lab_id_fk', $labOwnerId)->count();
         if ($existingCount >= 50) {
@@ -170,6 +176,9 @@ class LabDeviceController extends Controller
 
         if (isset($validated['lab_id_fk']) && (int) $validated['lab_id_fk'] !== (int) $device->lab_id_fk) {
             return response()->json(['message' => 'Device ownership cannot be transferred. Create a separate device for the other laboratory.'], 422);
+        }
+        if (($validated['connection_config']['bridge_adapter'] ?? '') === MadinaDh3x::ADAPTER && !MadinaDh3x::permits($device->lab_id_fk)) {
+            return response()->json(['message' => 'هذا الربط مخصص لمختبر المدينة الطبي الحديث فقط.'], 403);
         }
         $oldDevice = $device->toArray();
 

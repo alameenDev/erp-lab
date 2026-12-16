@@ -1,4 +1,5 @@
 <script setup>
+import Dh3xHistograms from '@/components/Dh3xHistograms.vue';
 import { computed } from 'vue';
 import { showsUnit, showsReferenceRange } from '@/utils/testFieldVisibility';
 import { cbcHistoryEnabled, cbcPreviousResult } from '@/utils/cbcResultHistory';
@@ -32,5 +33,6 @@ const editValue = (test, row, value) => {
         </tr></tbody>
       </table>
     </div>
+    <Dh3xHistograms :images="test.content?.dh3x_histograms" />
   </div>
 </template>

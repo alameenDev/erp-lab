@@ -44,7 +44,12 @@ jobs:
       - run: find app/Services/Attendance app/Http/Controllers/AttendanceController.php database/migrations/2026_11_29_160000_create_attendance_module.php tests/Feature/AttendanceTest.php -name '*.php' -print0 | xargs -0 -n1 php -l
       - run: php artisan test --filter="AttendanceTest|AttendanceNotificationTest"
       - if: failure()
-        run: tail -80 storage/logs/laravel.log
+        run: |
+          if [ -f storage/logs/laravel.log ]; then
+            tail -80 storage/logs/laravel.log
+          else
+            echo "No Laravel log was written. See the failing step above."
+          fi
   attendance-browser:
     runs-on: ubuntu-24.04
     defaults:

@@ -50,14 +50,19 @@ class LabDevice extends Model
         return bin2hex(random_bytes(32));
     }
 
-    public static function bridgeProfiles(): array
+    public static function bridgeProfiles(?int $madinaId = null): array
     {
-        return [
+        $profiles = [
             ['id' => 'horiba_es60', 'name' => 'HORIBA ABX Micros ES60', 'protocol' => 'ASTM E1394-97 / TCP · Barcode O-2', 'port' => 4148],
             ['id' => 'dxh500', 'name' => 'Beckman Coulter DxH 500', 'protocol' => 'ASTM LIS2-A2', 'port' => 5001],
             ['id' => 'bm850', 'name' => 'Boule BM850 (Izmir)', 'protocol' => 'HL7 2.7 / MLLP · Barcode OBR-4', 'port' => 5600],
             ['id' => 'np21h', 'name' => 'Nipigon NP-21H', 'protocol' => 'HL7 2.3.1 / MLLP', 'port' => 5600],
         ];
+        if ($madinaId) {
+            $profiles[] = ['id' => \App\Services\MadinaDh3x::ADAPTER, 'name' => 'Dymind DH3x · Madina',
+                'protocol' => 'HL7 2.3.1 / MLLP · OBR-3 · WBC / RBC / PLT PNG', 'port' => 5600, 'lab_id' => $madinaId];
+        }
+        return $profiles;
     }
 
     /** Existing devices retain their DxH configuration until explicitly edited. */
