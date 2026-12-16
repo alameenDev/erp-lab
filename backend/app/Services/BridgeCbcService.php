@@ -44,6 +44,18 @@ class BridgeCbcService
             if ($isMadina && !MadinaDh3x::permits($device->lab_id_fk)) {
                 return $this->hold($result, 'الجهاز لا يخص مختبر المدينة الطبي الحديث.');
             }
+            if ($isMadina && ($result->instrument_metadata['dh3x_hold'] ?? true) && $result->raw_message) {
+                // Re-check the stored original frame with the current rules, so a result held only
+                // for a flag that is now accepted (e.g. Erythrocytosis) can be applied without resending.
+                try {
+                    $fresh = MadinaDh3x::verify(['raw_message' => (string) $result->raw_message,
+                        'specimen_barcode' => $result->specimen_barcode, 'parsed_results' => $result->parsed_results]);
+                    $result->instrument_metadata = array_merge($result->instrument_metadata ?? [], $fresh['instrument_metadata']);
+                    $result->save();
+                } catch (\InvalidArgumentException) {
+                    // Keep the existing hold.
+                }
+            }
             if ($isMadina && (($result->instrument_metadata['dh3x_hold'] ?? true) ||
                 count($result->instrument_metadata['dh3x_histograms'] ?? []) !== 3)) {
                 return $this->hold($result, 'DH3x: محفوظة للمراجعة فقط. تحقق من التنبيهات والقيم والصور، ثم أعد إرسال نتيجة سليمة.');
