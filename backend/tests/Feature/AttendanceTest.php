@@ -20,7 +20,10 @@ class AttendanceTest extends TestCase {
  private function client(array $c,string $type,array $extra=[]): string{return json_encode(array_merge(['type'=>$type,'challenge'=>$c['options']['publicKey']['challenge'],'origin'=>'https://attendance.example.test','crossOrigin'=>false],$extra));}
  private function register(): void {
   $this->key=openssl_pkey_new(['private_key_type'=>OPENSSL_KEYTYPE_EC,'curve_name'=>'prime256v1']);$details=openssl_pkey_get_details($this->key);$this->credential=random_bytes(32);$c=$this->challenge('register');
-  $cose=hex2bin('a5010203262001215820').$details['ec']['x'].hex2bin('225820').$details['ec']['y'];
+  // OpenSSL may omit leading zero bytes. Both P-256 coordinates are declared as 32-byte CBOR strings.
+  $x = str_pad($details['ec']['x'], 32, "\x00", STR_PAD_LEFT);
+  $y = str_pad($details['ec']['y'], 32, "\x00", STR_PAD_LEFT);
+  $cose=hex2bin('a5010203262001215820').$x.hex2bin('225820').$y;
   $auth=hash('sha256','attendance.example.test',true).chr(0x45).pack('N',0).str_repeat(chr(0),16).pack('n',strlen($this->credential)).$this->credential.$cose;
   $att=hex2bin('a363666d74646e6f6e656761747453746d74a068617574684461746159').pack('n',strlen($auth)).$auth;
   $r=$this->postJson('/api/attendance/me/verify',['challenge_id'=>$c['id'],'id'=>Identity::encode($this->credential),'clientDataJSON'=>Identity::encode($this->client($c,'webauthn.create')),'attestationObject'=>Identity::encode($att),'name'=>'Test authenticator']);$this->assertSame(200,$r->status(),$r->getContent());
@@ -126,7 +129,9 @@ class AttendanceTest extends TestCase {
  }
  public function test_even_optional_scanned_qr_must_belong_to_this_branch(): void {
   $this->register();$wrong=app(Attendance::class)->qr($this->lab->id,$this->location+100);
-  $this->postJson('/api/attendance/me/verify',$this->assertion($this->challenge('in',['qr'=>$wrong])))->assertStatus(422);$this->assertDatabaseCount('attendance_events',0);
+  $this->postJson('/api/attendance/me/verify',$this->assertion($this->challenge('in',['qr'=>$wrong])))
+   ->assertStatus(422)->assertJsonPath('message','انتهى الرمز أو يخص فرعاً آخر.');
+  $this->assertDatabaseCount('attendance_events',0);
  }
 
  public function test_weekly_edits_preserve_history_and_reject_invalid_schedules(): void {
