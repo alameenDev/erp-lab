@@ -9,6 +9,10 @@ use InvalidArgumentException;
 final class MadinaDh3x
 {
     public const ADAPTER = 'madina_dh3x';
+    public const NAMES = [
+        'مختبر المدينة الطبي الحديث', 'مختبر المدينه الطبي الحديث',
+        'مركز المدينة الطبي الحديث', 'مركز المدينه الطبي الحديث',
+    ];
 
     private const TESTS = [
         '6690-2'=>'WBC', '736-9'=>'LYM%', '20482-6'=>'GRAN%', '32155-4'=>'MID%',
@@ -28,8 +32,8 @@ final class MadinaDh3x
         if ($id !== null && $id !== '') {
             return ctype_digit((string) $id) && $owners->whereKey((int) $id)->exists() ? (int) $id : null;
         }
-        // Arabic spelling variants only; duplicate names require an explicit ID.
-        $ids = $owners->whereIn('name', ['مختبر المدينة الطبي الحديث', 'مختبر المدينه الطبي الحديث'])
+        // Arabic spelling variants only (the account may be named مختبر or مركز); duplicate names require an explicit ID.
+        $ids = $owners->whereIn('name', self::NAMES)
             ->limit(2)->pluck('id');
         return $ids->count() === 1 ? (int) $ids->first() : null;
     }

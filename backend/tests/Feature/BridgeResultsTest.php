@@ -114,6 +114,17 @@ class BridgeResultsTest extends TestCase
         }
     }
 
+    public function test_madina_profile_is_found_when_the_account_is_named_markaz(): void
+    {
+        [$device] = $this->madinaFixture();
+        $device->lab->update(['name' => 'مركز المدينه الطبي الحديث']);
+        $this->assertSame((int) $device->lab_id_fk, \App\Services\MadinaDh3x::ownerId());
+        $device->lab->update(['name' => 'مركز المدينة الطبي الحديث']);
+        $this->assertSame((int) $device->lab_id_fk, \App\Services\MadinaDh3x::ownerId());
+        User::create(['name' => 'مختبر المدينة الطبي الحديث', 'email' => 'madina-twin@example.test', 'password' => 'test-password', 'role_id' => 2]);
+        $this->assertNull(\App\Services\MadinaDh3x::ownerId(), 'two matching accounts still need MADINA_DH3X_LAB_ID');
+    }
+
     public function test_madina_lab_boundary_also_applies_to_device_setup_and_legacy_api(): void
     {
         [$device, $invoice, $test, $rel, $p] = $this->madinaFixture();
