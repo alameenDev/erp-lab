@@ -19,9 +19,10 @@ DEFAULTS={'api_url':'https://lightpink-badger-650079.hostingersite.com/api',
 
 class Window:
     def __init__(self):
+        self.madina = DEFAULTS.get('adapter') == 'madina_dh3x'
         self.bm850 = DEFAULTS.get('adapter') == 'bm850'
         self.np21 = DEFAULTS.get('adapter') == 'np21h'
-        self.root=tk.Tk();self.root.title('Digital Lab — '+('Izmir — BM850' if self.bm850 else 'NP-21H' if self.np21 else 'DxH 500')+' Bridge');self.root.geometry('820x760')
+        self.root=tk.Tk();self.root.title('Digital Lab — '+('Madina — Dymind DH3x' if self.madina else 'Izmir — BM850' if self.bm850 else 'NP-21H' if self.np21 else 'DxH 500')+' Bridge');self.root.geometry('820x760')
         self.root.minsize(720,620)
         self.events=queue.Queue();self.bridge=None;self.busy=False
         self.store=Store(HOME_DIR/'bridge.sqlite3')
@@ -29,17 +30,19 @@ class Window:
         if SETTINGS.exists():
             try:self.config.update(json.loads(SETTINGS.read_text(encoding='utf-8')))
             except (ValueError,OSError):pass
+        if self.madina:
+            self.config.update(adapter='madina_dh3x', sample_field=3)
         self.vars={};self.inputs=[]
         main=ttk.Frame(self.root,padding=24);main.pack(fill='both',expand=True)
-        ttk.Label(main,text=('Izmir — BM850 CBC Bridge' if self.bm850 else 'Digital Lab — NP-21H CBC Bridge' if self.np21 else 'ربط جهاز DxH 500 بالمختبر'),font=('Segoe UI',20,'bold'),anchor='e').pack(fill='x')
+        ttk.Label(main,text=('مختبر المدينة الطبي الحديث  |  Dymind DH3x' if self.madina else 'Izmir — BM850 CBC Bridge' if self.bm850 else 'Digital Lab — NP-21H CBC Bridge' if self.np21 else 'ربط جهاز DxH 500 بالمختبر'),font=('Segoe UI',20,'bold'),anchor='e').pack(fill='x')
         ttk.Label(main,text='اضبط الاتصال مرة واحدة، بعدها الاستقبال والإرسال تلقائياً',anchor='e').pack(fill='x',pady=(5,18))
         form=ttk.Frame(main);form.pack(fill='x')
         fields=[('api_url','عنوان API السيرفر'),('token','مفتاح الجهاز API Token'),
                 ('listen_ip','IP الحاسبة — 0.0.0.0 للاستماع على الشبكة'),('analyzer_ip','IP جهاز التحليل'),
                 ('port','منفذ الاستقبال — مطابق لـ Host Port'),('sample_field','حقل باركود العينة O-2 أو O-3')]
-        if self.np21 or self.bm850:
+        if self.np21 or self.bm850 or self.madina:
             fields = [f for f in fields if f[0]!='sample_field']
-            ttk.Label(main,text=('Barcode: OBR-4 | 22 parameters | Preliminary results require review' if self.bm850 else 'Sample ID: OBR-3 | CBC + 3-part differential | 21 parameters')).pack(fill='x')
+            ttk.Label(main,text=('OBR-3   •   CBC 21   •   WBC / RBC / PLT   •   Original PNG' if self.madina else 'Barcode: OBR-4 | 22 parameters | Preliminary results require review' if self.bm850 else 'Sample ID: OBR-3 | CBC + 3-part differential | 21 parameters')).pack(fill='x')
         for i,(key,label) in enumerate(fields):
             var=tk.StringVar(value=str(self.config.get(key,'')));self.vars[key]=var
             ttk.Label(form,text=label,anchor='e').grid(row=i,column=1,sticky='e',padx=(12,0),pady=7)
@@ -60,6 +63,9 @@ class Window:
         self.log=tk.Text(main,height=10,wrap='word',state='disabled',font=('Segoe UI',10));self.log.pack(fill='both',expand=True)
         ttk.Label(main,text='النتائج تظهر داخل برنامج المختبر ← الأجهزة ← النتائج الواردة. الحفظ لا يعني اعتماد التقرير.',wraplength=740,anchor='e').pack(fill='x',pady=8)
         ttk.Button(main,text='فتح مجلد الإعدادات والبيانات',command=self.open_folder).pack(anchor='e')
+        if self.madina:
+            from preview_madina import open_preview
+            ttk.Button(main, text='معاينة ملف HL7 بدون رفع', command=lambda: open_preview(self.root)).pack(anchor='e')
         self.root.protocol('WM_DELETE_WINDOW',self.quit)
         self.root.after(200,self.poll)
         if self.config.get('device_id') and self.auto.get():self.root.after(600,self.start)
@@ -81,11 +87,15 @@ class Window:
         try:
             cfg=validate_config(self.settings(),require_destination=False)
             cfg.pop('device_id',None)
+            if self.madina: cfg.pop('lab_id',None)
         except Exception as e:messagebox.showerror('الإعدادات',str(e));return
         self.busy=True;self.controls();self.status.set('جارٍ فحص الاتصال بالسيرفر...')
         def run():
             try:
                 reply=Api(cfg).check();cfg['device_id']=reply['device_id']
+                if self.madina:
+                    cfg['lab_id'] = reply['lab_id']
+                    self.notify(f"Verified · Lab #{reply['lab_id']} · Device #{reply['device_id']} · CBC {reply.get('cbc_interface_code', '')}")
                 if not self.store.can_change_destination(cfg):raise ValueError('Unsent records belong to another server/device. Finish delivery first.')
                 temp=SETTINGS.with_suffix('.tmp');temp.write_text(json.dumps(cfg,indent=2),encoding='utf-8')
                 try:temp.chmod(0o600)
@@ -128,7 +138,10 @@ class Window:
         try:
             while True:
                 kind,value=self.events.get_nowait()
-                if kind=='saved':self.config=value;self.busy=False;self.controls();value='تم التحقق والحفظ — اضغط تشغيل'
+                if kind=='saved':
+                    self.config=value
+                    if self.madina: self.vars['api_url'].set(value['api_url'])
+                    self.busy=False;self.controls();value='تم التحقق والحفظ — اضغط تشغيل'
                 elif kind=='failed':self.busy=False;self.controls();messagebox.showerror('تنبيه',value)
                 elif kind=='closed':
                     self.bridge=None;self.busy=False;self.controls()

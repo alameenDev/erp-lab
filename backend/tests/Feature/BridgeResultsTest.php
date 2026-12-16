@@ -29,6 +29,125 @@ class BridgeResultsTest extends TestCase
                 'comments' => [['scope' => 'sample', 'code' => '', 'text' => 'Lyse Expired']], 'orders' => []]];
     }
 
+    private function madinaFixture(): array
+    {
+        [$device, $invoice, $test, $rel] = $this->cbcFixture();
+        config(['madina.lab_id' => null]);
+        $device->lab->update(['name'=>'مختبر المدينه الطبي الحديث']);
+        $device->update(['connection_config'=>['bridge_adapter'=>'madina_dh3x']]);
+        $payload = json_decode(file_get_contents(base_path('../bridge/tests/madina_payload.json')), true);
+        $payload['device_id'] = $device->id;
+        $invoice->update(['barcode'=>$payload['specimen_barcode']]);
+        return [$device, $invoice, $test, $rel, $payload];
+    }
+
+    public function test_madina_verifies_original_images_and_protects_them_on_edit_and_replay(): void
+    {
+        [$device, $invoice, $test, $rel, $p] = $this->madinaFixture();
+        $url = '/api/device/bridge/results';
+        $this->postJson('/api/device/bridge/heartbeat')->assertOk()->assertJsonPath('madina_histograms', true);
+        $bad = $p; $bad['specimen_barcode'] = '14';
+        $this->postJson($url, $bad)->assertUnprocessable();
+        $bad = $p; $bad['parsed_results'][0]['value'] = '42';
+        $this->postJson($url, $bad)->assertUnprocessable();
+        $p['instrument_metadata']['dh3x_histograms'] = ['WBC'=>'forged'];
+        $reply = $this->postJson($url, $p)->assertCreated()->assertJsonPath('histogram_count', 3)
+            ->assertJsonPath('held', false)->assertJsonPath('status', 'applied');
+        $saved = DeviceResult::findOrFail($reply->json('id'));
+        $this->assertSame($p['raw_message'], $saved->raw_message);
+        $this->assertSame('000014', $saved->specimen_barcode);
+        $this->assertCount(21, $rel->fresh()->sub_tests);
+        $this->assertFalse($invoice->fresh()->is_done);
+        $images = $rel->fresh()->content['dh3x_histograms'];
+        foreach (['WBC', 'RBC', 'PLT'] as $name) {
+            $this->assertSame($images[$name], $saved->instrument_metadata['dh3x_histograms'][$name]);
+            $this->assertStringContainsString($name.' Histogram. BMP^99MRC||^Image^PNG^Base64^'.explode(',', $images[$name])[1].'|', $p['raw_message']);
+        }
+        $p['raw_message'] = str_replace('20261215111000||ORU', '20261215115959||ORU', $p['raw_message']);
+        $p['delivery_id'] = hash('sha256', $p['raw_message']);
+        $this->postJson($url, $p)->assertOk()->assertJsonPath('duplicate', true)->assertJsonPath('id', $saved->id);
+        $this->assertDatabaseCount('device_results', 1);
+        $owner = $device->lab;
+        $owner->givePermissionTo(['medical reports update', 'devices view']);
+        $this->actingAs($owner)->getJson('/api/devices/options')->assertOk()
+            ->assertJsonFragment(['id'=>'madina_dh3x']);
+        $rel->refresh();
+        $content = $rel->content;
+        $content['dh3x_histograms'] = ['WBC'=>'fake'];
+        $rows = $rel->sub_tests;
+        $rows[0]['value'] = '8.00';
+        $this->postJson('/api/invoices/update-result', ['id'=>$invoice->id, 'tests'=>[[
+            'test_id_fk'=>$test->id, 'price'=>0, 'is_special_test'=>true, 'is_done'=>false,
+            'sub_tests'=>$rows, 'content'=>$content,
+        ]]])->assertOk()->assertJsonPath('tests.0.content.dh3x_histograms.WBC', $images['WBC']);
+        $this->assertSame($images, $rel->fresh()->content['dh3x_histograms']);
+        $this->assertSame('5.00', $saved->fresh()->parsed_results[0]['value']);
+    }
+
+    public function test_madina_held_flags_missing_corrupt_and_duplicate_images_never_fill_patient_report(): void
+    {
+        [$device, $invoice, $test, $rel, $p] = $this->madinaFixture();
+        $raw = $p['raw_message'];
+        $lines = explode("\r", $raw);
+        $plt = $lines[count($lines)-2]."\r";
+        $samples = [
+            [$raw."OBX|28|IS|13001^Background/Aspiration Abn.^99MRC||T||||||F\r", 3],
+            [str_replace($plt, '', $raw), 2],
+            [$raw.$plt, 2],
+            [str_replace($plt, str_replace('iVBOR', 'iVBOA', $plt), $raw), 2],
+            [preg_replace('/\|\|5\.00\|/', '||**.*|', $raw, 1), 3],
+        ];
+        foreach ($samples as [$message, $count]) {
+            $post = $p;
+            if (str_contains($message, '**.*')) {
+                $post['parsed_results'][0]['value'] = $post['parsed_results'][0]['raw_value'] = '**.*';
+            }
+            $post['raw_message'] = $message;
+            $post['delivery_id'] = hash('sha256', $message);
+            $id = $this->postJson('/api/device/bridge/results', $post)->assertCreated()
+                ->assertJsonPath('status', 'matched')->assertJsonPath('held', true)
+                ->assertJsonPath('histogram_count', $count)->json('id');
+            $saved = DeviceResult::findOrFail($id);
+            $this->assertNotEmpty($saved->instrument_metadata['warnings']);
+            $this->assertFalse(app(\App\Services\BridgeCbcService::class)->apply($saved, true)['applied']);
+            $this->assertNull($rel->fresh()->sub_tests);
+        }
+    }
+
+    public function test_madina_lab_boundary_also_applies_to_device_setup_and_legacy_api(): void
+    {
+        [$device, $invoice, $test, $rel, $p] = $this->madinaFixture();
+        $other = User::create(['name'=>'Other', 'email'=>'other-madina@example.test', 'password'=>'test-password', 'role_id'=>2]);
+        $other->givePermissionTo(['devices view','devices create']);
+        $this->actingAs($other)->getJson('/api/devices/options')->assertOk()->assertJsonMissing(['id'=>'madina_dh3x']);
+        $this->postJson('/api/devices/create', ['name'=>'X','connection_config'=>['bridge_adapter'=>'madina_dh3x']])->assertForbidden();
+        $this->postJson('/api/device/results', $p)->assertStatus(409);
+        config(['madina.lab_id'=>$other->id]);
+        $this->postJson('/api/device/bridge/heartbeat')->assertForbidden();
+        $this->postJson('/api/device/bridge/results', $p)->assertForbidden();
+        $this->assertDatabaseCount('device_results', 0);
+    }
+
+    public function test_madina_package_and_group_snapshots_keep_original_images(): void
+    {
+        [$device, $invoice, $test, $rel, $p] = $this->madinaFixture();
+        $package = Package::create(['lab_id_fk'=>$device->lab_id_fk,'name'=>'Package','price'=>0]);
+        $group = TestGroup::create(['lab_id_fk'=>$device->lab_id_fk, 'group_name'=>'CBC group']);
+        foreach (['package'=>$package,'test_group'=>$group] as $key=>$model) {
+            $field = $key.'_tests';
+            $model->tests()->attach($test->id);
+            $rel->update(array_merge(['test_id_fk'=>null,'package_id_fk'=>null,'package_tests'=>null],
+                [$key.'_id_fk'=>$model->id,$field=>[['id'=>$test->id,'name'=>'CBC']]]));
+            $p['raw_message'] = str_replace('TEST-01','TEST-02',$p['raw_message']);
+            $p['delivery_id'] = hash('sha256',$p['raw_message']);
+            $this->postJson('/api/device/bridge/results',$p)->assertCreated()->assertJsonPath('status','applied');
+            $items = $rel->fresh()->$field;
+            $this->assertCount(3,$items[0]['content']['dh3x_histograms']);
+            $this->assertCount(21,$items[0]['sub_tests']);
+            $p['raw_message'] = str_replace('TEST-02','TEST-03',$p['raw_message']);
+        }
+    }
+
     public function test_bm850_obr4_import_is_scoped_complete_preliminary_and_idempotent(): void
     {
         [$device, $invoice, $test, $rel] = $this->cbcFixture();

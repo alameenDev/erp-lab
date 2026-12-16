@@ -28,6 +28,10 @@ class DeviceResultController extends Controller
             return response()->json(['message' => 'Invalid device token'], 401);
         }
 
+        if ($device->bridgeSettings()['adapter'] === \App\Services\MadinaDh3x::ADAPTER) {
+            return response()->json(['message' => 'Use the DH3x bridge endpoint'], 409);
+        }
+
         $validated = $request->validate([
             'specimen_barcode' => 'required|string|max:50|regex:/^[a-zA-Z0-9\-_]+$/',
             'raw_message' => 'required|string|max:65535',

@@ -9,11 +9,15 @@ const toast = useToast();
 const devicesStore = useDevicesStore();
 const { record, dialog, options } = storeToRefs(devicesStore);
 const saving = ref(false);
-const selectedProfile = computed(() => options.value.profiles.find((p) => p.id === record.value.connection_config.bridge_adapter));
+const profiles = computed(() => options.value.profiles.filter(p => !p.lab_id || Number(p.lab_id) === Number(record.value.lab_id_fk)));
+const changeLab = () => {
+     if (!selectedProfile.value) record.value.connection_config.bridge_adapter = 'dxh500';
+};
+const selectedProfile = computed(() => profiles.value.find((p) => p.id === record.value.connection_config.bridge_adapter));
 const chooseProfile = () => {
      record.value.connection_type = "tcp";
      record.value.device_type = "hematology";
-     if (!record.value.connection_config.port) record.value.connection_config.port = selectedProfile.value?.port;
+     if (!record.value.connection_config.port || selectedProfile.value?.id === "madina_dh3x") record.value.connection_config.port = selectedProfile.value?.port;
 };
 const { AddDevice, UpdateDevice } = devicesStore;
 
@@ -84,7 +88,7 @@ const close = () => {
                               <div class="grid grid-cols-1 gap-4">
                                    <div>
                                         <label for="device-lab" class="block text-sm font-medium text-gray-700 mb-1">Laboratory <span class="text-red-500">*</span></label>
-                                        <select v-if="!record.id && options.can_select_lab" id="device-lab" v-model="record.lab_id_fk" required class="w-full px-3 py-2 border border-gray-300 rounded-lg">
+                                        <select v-if="!record.id && options.can_select_lab" id="device-lab" v-model="record.lab_id_fk" @change="changeLab" required class="w-full px-3 py-2 border border-gray-300 rounded-lg">
                                              <option value="" disabled>Select laboratory</option>
                                              <option v-for="lab in options.labs" :key="lab.id" :value="lab.id">{{ lab.name }} (#{{ lab.id }})</option>
                                         </select>
@@ -95,7 +99,7 @@ const close = () => {
                                         <div>
                                              <label for="bridge-model" class="block text-sm font-medium text-gray-700 mb-1">Analyzer Model</label>
                                              <select id="bridge-model" v-model="record.connection_config.bridge_adapter" required @change="chooseProfile" class="w-full px-3 py-2 border border-gray-300 rounded-lg" dir="ltr">
-                                                  <option v-for="profile in options.profiles" :key="profile.id" :value="profile.id">{{ profile.name }}</option>
+                                                  <option v-for="profile in profiles" :key="profile.id" :value="profile.id">{{ profile.name }}</option>
                                              </select>
                                              <p class="text-xs text-slate-500 mt-1" dir="ltr">{{ selectedProfile?.protocol }}</p>
                                         </div>

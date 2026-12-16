@@ -12,6 +12,7 @@ import urllib.parse
 import urllib.request
 from contextlib import contextmanager
 from pathlib import Path
+import dh3x
 from dxh500 import parse_dxh500
 from np21h import parse_np21h, identity as np21_identity, ack as np21_ack
 from bm850 import parse_bm850, identity as bm850_identity, ack as bm850_ack
@@ -25,10 +26,12 @@ PROTOCOL = 'labbridge-v1'
 def validate_config(config, require_destination=True):
     cfg = dict(config)
     cfg['adapter'] = cfg.get('adapter', 'dxh500')
-    if cfg['adapter'] not in ('dxh500','np21h','bm850'): raise ValueError('Unsupported analyzer adapter')
+    if cfg['adapter'] not in ('dxh500','np21h','bm850',dh3x.ADAPTER): raise ValueError('Unsupported analyzer adapter')
     url = urllib.parse.urlsplit(str(cfg.get('api_url', '')).strip().rstrip('/'))
     if url.scheme != 'https' or not url.hostname or url.username or url.password or url.query or url.fragment:
         raise ValueError('Server must be an HTTPS API URL without credentials or query parameters')
+    if cfg['adapter'] == dh3x.ADAPTER and not url.path:
+        url = url._replace(path='/api')
     cfg['api_url'] = urllib.parse.urlunsplit(url)
     if not re.fullmatch('[a-fA-F0-9]{64}', str(cfg.get('token', '')).strip()):
         raise ValueError('Enter the 64-character device API token from the Devices page')
@@ -89,6 +92,11 @@ class Api:
             raise DeliveryError('Invalid server device identity', True)
         if self.config.get('device_id') and result['device_id'] != self.config['device_id']:
             raise DeliveryError('Token belongs to a different device; queued records were not sent', True)
+        if self.config.get('adapter') == dh3x.ADAPTER:
+            lab = result.get('lab_id')
+            if (result.get('adapters') != [dh3x.ADAPTER] or result.get('madina_histograms') is not True
+                    or type(lab) is not int or lab < 1 or self.config.get('lab_id', lab) != lab):
+                raise DeliveryError('Select the Madina DH3x device and verify its own API token and server update', True)
         if self.config.get('adapter') == 'bm850' and 'bm850' not in result.get('adapters', []):
             raise DeliveryError('Install the BM850 server update and select Boule BM850 for the Izmir device; use its own API token', True)
         if self.config.get('adapter') == 'np21h' and 'np21h' not in result.get('adapters', []):
@@ -146,7 +154,8 @@ class Store:
         payload, status, error = None, 'pending', ''
         try:
             if len(raw) > LIMIT: raise ValueError('Message exceeds server limit')
-            parsed = parse_bm850(raw) if cfg.get('adapter') == 'bm850' else parse_np21h(raw) if cfg.get('adapter') == 'np21h' else parse_dxh500(raw, options={'astm_sample_field': cfg['sample_field']})
+            parser = {'bm850': parse_bm850, 'np21h': parse_np21h, dh3x.ADAPTER: dh3x.parse_dh3x}.get(cfg.get('adapter'))
+            parsed = parser(raw) if parser else parse_dxh500(raw, options={'astm_sample_field': cfg['sample_field']})
             accessions = {o['accession'] for o in parsed['observations']}
             if len(accessions) != 1 or len(parsed['orders']) != 1:
                 raise ValueError('Multiple orders require manual review; original retained locally')
@@ -160,7 +169,7 @@ class Store:
         except (ValueError, UnicodeError) as exc:
             status, error = 'review', str(exc)
         with self.db() as db:
-            fingerprint = bm850_identity(raw) if cfg.get('adapter') == 'bm850' and payload else np21_identity(raw) if cfg.get('adapter') == 'np21h' and payload else None
+            fingerprint = bm850_identity(raw) if cfg.get('adapter') == 'bm850' and payload else np21_identity(raw) if cfg.get('adapter') in ('np21h', dh3x.ADAPTER) and payload else None
             if fingerprint:
                 prior = db.execute('SELECT o.id,o.status FROM np21_identity n JOIN outbox o ON o.id=n.outbox_id WHERE n.api_url=? AND n.device_id=? AND n.fingerprint=?', (cfg['api_url'],cfg['device_id'],fingerprint)).fetchone()
                 if prior: return dict(prior)
@@ -245,7 +254,7 @@ class Bridge:
                 conn.settimeout(1)
                 self.notify('الجهاز متصل')
                 try:
-                    if self.cfg.get('adapter') in ('np21h','bm850'): self.receive_hl7(conn)
+                    if self.cfg.get('adapter') in ('np21h','bm850',dh3x.ADAPTER): self.receive_hl7(conn)
                     else: self.receive(conn)
                 except Exception as exc: self.notify('توقف اتصال الجهاز: '+type(exc).__name__)
                 self.notify('انتهى الاتصال — الاستقبال ينتظر إعادة الاتصال')
@@ -266,10 +275,28 @@ class Bridge:
             self.store.wire('RX', data)
             activity = time.monotonic()
             for raw in stream.feed(data):
+                madina = self.cfg.get('adapter') == dh3x.ADAPTER
+                if madina:
+                    try:
+                        kind = dh3x.header(raw)[8]
+                    except ValueError:
+                        self.notify('Invalid DH3x header retained in local wire log; no ACK')
+                        continue
+                    if kind == 'ORM^O01':
+                        # No worklist on this receiver. Never claim a patient/order exists.
+                        reply = dh3x.reply(raw, 'AR', 'Result receiver only; order query unsupported')
+                        self.store.wire('TX_PENDING', reply)
+                        conn.sendall(reply)
+                        self.store.wire('TX', reply)
+                        self.notify('ORM: طلب أوامر فقط، بانتظار إرسال النتيجة ORU')
+                        continue
+                    if kind.startswith('ACK'):
+                        continue
                 row = self.store.capture(raw, self.cfg)
-                code = 'AR' if row['status']=='review' else 'AA'
+                code = 'AR' if row['status']=='review' or (madina and row['status']=='blocked') else 'AA'
                 explanation = 'Retained for review; unsupported result' if code=='AR' else 'Stored in durable local outbox'
-                reply = (bm850_ack if self.cfg.get('adapter') == 'bm850' else np21_ack)(raw, code, explanation)
+                responder = {'bm850': bm850_ack, dh3x.ADAPTER: dh3x.reply}.get(self.cfg.get('adapter'), np21_ack)
+                reply = responder(raw, code, explanation)
                 self.store.wire('TX_PENDING',reply)
                 conn.sendall(reply)
                 self.store.wire('TX',reply)
@@ -333,6 +360,11 @@ class Bridge:
         if not row: return False
         try:
             result=self.api.deliver(json.loads(row['payload']))
+            if self.cfg['adapter'] == dh3x.ADAPTER:
+                if type(result.get('histogram_count')) is not int or not 0 <= result['histogram_count'] <= 3:
+                    raise DeliveryError('Server did not confirm histogram processing')
+                self.notify('DH3x · '+str(result['histogram_count'])+'/3 PNG · '+str(result.get('status', 'inbox'))+
+                            (' · يحتاج مراجعة' if result.get('held') else ''))
             self.store.sent(row,result)
             self.notify('تأكد الحفظ بالسيرفر — رسالة #'+str(row['id'])+' / سجل '+str(result['id']))
         except DeliveryError as exc:

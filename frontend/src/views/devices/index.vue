@@ -1,4 +1,5 @@
 <script setup>
+import Dh3xHistograms from '@/components/Dh3xHistograms.vue';
 import { ref, reactive, watch, computed, onMounted, onUnmounted } from "vue";
 import { storeToRefs } from "pinia";
 import { useRoute, useRouter } from "vue-router";
@@ -255,7 +256,7 @@ const timeAgo = (dateStr) => {
                               <td class="px-5 py-4">
                                    <p class="text-sm font-semibold text-slate-800">{{ device.name }}</p>
                                    <p class="text-xs text-slate-500 mt-0.5">{{ device.lab || '-' }}</p>
-                                   <p class="text-xs text-slate-400 mt-0.5" dir="ltr">{{ device.bridge_settings?.adapter === 'horiba_es60' ? 'HORIBA ABX Micros ES60 · ASTM / TCP' : device.bridge_settings?.adapter === 'bm850' ? 'Boule BM850 · HL7 / MLLP · OBR-4' : device.bridge_settings?.adapter === 'np21h' ? 'Nipigon NP-21H · HL7 / MLLP' : 'Beckman Coulter DxH 500 · ASTM' }}</p>
+                                   <p class="text-xs text-slate-400 mt-0.5" dir="ltr">{{ device.bridge_settings?.adapter === 'madina_dh3x' ? 'Dymind DH3x · HL7 / MLLP · OBR-3 · WBC / RBC / PLT' : device.bridge_settings?.adapter === 'horiba_es60' ? 'HORIBA ABX Micros ES60 · ASTM / TCP' : device.bridge_settings?.adapter === 'bm850' ? 'Boule BM850 · HL7 / MLLP · OBR-4' : device.bridge_settings?.adapter === 'np21h' ? 'Nipigon NP-21H · HL7 / MLLP' : 'Beckman Coulter DxH 500 · ASTM' }}</p>
                                    <p class="text-xs text-slate-400 mt-0.5" dir="ltr">CBC: {{ device.bridge_settings?.cbc_interface_code || '12345678' }} · {{ device.bridge_settings?.automatic_invoice_apply === false ? 'Inbox only' : 'Invoice draft' }}</p>
                               </td>
                               <td class="px-5 py-4 text-sm text-slate-600 capitalize">{{ device.device_type || '-' }}</td>
@@ -378,6 +379,7 @@ const timeAgo = (dateStr) => {
                          <div class="overflow-x-auto"><table class="w-full min-w-[640px] text-sm"><thead><tr><th class="p-2 text-start">الرمز</th><th>القيمة</th><th>الوحدة</th><th>المدى من الجهاز</th><th>العلامة</th><th>الحالة</th></tr></thead><tbody>
                               <tr v-for="(item,index) in detailResult.parsed_results || []" :key="index" class="border-t"><td class="p-2">{{ item.test_code }} <span v-if="item.test_name" class="block text-xs text-slate-500">{{ item.test_name }}</span> <span v-if="item.research_only || item.test_code?.startsWith('@')" class="text-amber-700">بحثي</span></td><td class="p-2 text-center" dir="ltr">{{ item.value }}</td><td class="p-2 text-center" dir="ltr">{{ item.unit }}</td><td class="p-2 text-center" dir="ltr">{{ item.reference_range }}</td><td class="p-2 text-center">{{ item.flags }}</td><td class="p-2 text-center">{{ item.result_status }}</td></tr>
                          </tbody></table></div>
+                         <Dh3xHistograms v-if="detailResult.instrument_metadata?.adapter === 'madina_dh3x'" :images="detailResult.instrument_metadata.dh3x_histograms" />
                          <details class="mt-4"><summary class="cursor-pointer">معرّفات العينة كما وصلت</summary><pre class="text-xs whitespace-pre-wrap break-all p-3" dir="ltr">{{ JSON.stringify(detailResult.instrument_metadata?.orders || [], null, 2) }}</pre></details>
                          <details class="mt-4"><summary class="cursor-pointer">الرسالة الأصلية</summary><pre class="text-xs whitespace-pre-wrap break-all p-3" dir="ltr">{{ detailResult.raw_message }}</pre></details>
                </div>

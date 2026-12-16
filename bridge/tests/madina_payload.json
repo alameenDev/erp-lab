@@ -1,0 +1,255 @@
+{
+  "delivery_id": "e0f0ada226fea8aff2b67ae0f43118eb3d9b22d15b073e9816e7063f4786f655",
+  "device_id": 7,
+  "specimen_barcode": "000014",
+  "raw_message": "MSH|^~\\&|DH3x|Dymind|||20261215111000||ORU^R01|TEST-01|P|2.3.1||||||UNICODE\rPID|1\rPV1|1\rOBR|1||000014|01001^Automated Count^99MRC||20261215110500|20261215111000\rOBX|1|IS|02003^Test Mode^99MRC||||||||F\rOBX|2|NM|30525-0^Age^LN|||yr|||||F\rOBX|3|NM|6690-2^WBC^LN||5.00|u|2-9|~N|||F\rOBX|4|NM|736-9^LYM%^LN||5.00|u|2-9|~N|||F\rOBX|5|NM|20482-6^GRAN%^LN||5.00|u|2-9|~N|||F\rOBX|6|NM|32155-4^MID%^LN||5.00|u|2-9|~N|||F\rOBX|7|NM|731-0^LYM#^LN||5.00|u|2-9|~N|||F\rOBX|8|NM|19023-1^GRAN#^LN||5.00|u|2-9|~N|||F\rOBX|9|NM|32154-7^MID#^LN||5.00|u|2-9|~N|||F\rOBX|10|NM|789-8^RBC^LN||5.00|u|2-9|~N|||F\rOBX|11|NM|718-7^HGB^LN||5.00|u|2-9|~N|||F\rOBX|12|NM|4544-3^HCT^LN||5.00|u|2-9|~N|||F\rOBX|13|NM|787-2^MCV^LN||5.00|u|2-9|~N|||F\rOBX|14|NM|785-6^MCH^LN||5.00|u|2-9|~N|||F\rOBX|15|NM|786-4^MCHC^LN||5.00|u|2-9|~N|||F\rOBX|16|NM|788-0^RDW-CV^LN||5.00|u|2-9|~N|||F\rOBX|17|NM|21000-5^RDW-SD^LN||5.00|u|2-9|~N|||F\rOBX|18|NM|777-3^PLT^LN||5.00|u|2-9|~N|||F\rOBX|19|NM|32623-1^MPV^LN||5.00|u|2-9|~N|||F\rOBX|20|NM|32207-3^PDW^LN||5.00|u|2-9|~N|||F\rOBX|21|NM|11003^PCT^99MRC||5.00|u|2-9|~N|||F\rOBX|22|NM|48386-7^P-LCR^LN||5.00|u|2-9|~N|||F\rOBX|23|NM|34167-7^P-LCC^LN||5.00|u|2-9|~N|||F\rOBX|24|NM|12001^WBC Histogram. Left Line^99MRC||15||||||F\rOBX|25|ED|12003^WBC Histogram. BMP^99MRC||^Image^PNG^Base64^iVBORw0KGgoAAAANSUhEUgAAAJwAAABvCAIAAACW3D6tAAABGklEQVR4nO3RAQkAIBDAwM9iWjtZzhKCMA4uwGCz9iFmvhfwnKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBFzO3WTc3ITtDAAAAAElFTkSuQmCC||||||F\rOBX|26|ED|12053^RBC Histogram. BMP^99MRC||^Image^PNG^Base64^iVBORw0KGgoAAAANSUhEUgAAAJwAAABvCAIAAACW3D6tAAABGklEQVR4nO3RAQkAIBDAwA9nFjvZ1hKCMA4uwGBz1iZmvhfwnKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBFwkHXOjx7AyRAAAAAElFTkSuQmCC||||||F\rOBX|27|ED|12103^PLT Histogram. BMP^99MRC||^Image^PNG^Base64^iVBORw0KGgoAAAANSUhEUgAAAJwAAABvCAIAAACW3D6tAAABGklEQVR4nO3RAQkAIBDAwO9kOLPY1hKCMA4uwGCzziZmvhfwnKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBpgaZGmRqkKlBF5XrXOiHT6R9AAAAAElFTkSuQmCC||||||F\r",
+  "parsed_results": [
+    {
+      "test_code": "WBC",
+      "test_name": "WBC",
+      "value": "5.00",
+      "unit": "u",
+      "flags": "~N",
+      "reference_range": "2-9",
+      "result_status": "F",
+      "research_only": false,
+      "raw_value": "5.00"
+    },
+    {
+      "test_code": "LYM%",
+      "test_name": "LYM%",
+      "value": "5.00",
+      "unit": "u",
+      "flags": "~N",
+      "reference_range": "2-9",
+      "result_status": "F",
+      "research_only": false,
+      "raw_value": "5.00"
+    },
+    {
+      "test_code": "GRAN%",
+      "test_name": "GRAN%",
+      "value": "5.00",
+      "unit": "u",
+      "flags": "~N",
+      "reference_range": "2-9",
+      "result_status": "F",
+      "research_only": false,
+      "raw_value": "5.00"
+    },
+    {
+      "test_code": "MID%",
+      "test_name": "MID%",
+      "value": "5.00",
+      "unit": "u",
+      "flags": "~N",
+      "reference_range": "2-9",
+      "result_status": "F",
+      "research_only": false,
+      "raw_value": "5.00"
+    },
+    {
+      "test_code": "LYM#",
+      "test_name": "LYM#",
+      "value": "5.00",
+      "unit": "u",
+      "flags": "~N",
+      "reference_range": "2-9",
+      "result_status": "F",
+      "research_only": false,
+      "raw_value": "5.00"
+    },
+    {
+      "test_code": "GRAN#",
+      "test_name": "GRAN#",
+      "value": "5.00",
+      "unit": "u",
+      "flags": "~N",
+      "reference_range": "2-9",
+      "result_status": "F",
+      "research_only": false,
+      "raw_value": "5.00"
+    },
+    {
+      "test_code": "MID#",
+      "test_name": "MID#",
+      "value": "5.00",
+      "unit": "u",
+      "flags": "~N",
+      "reference_range": "2-9",
+      "result_status": "F",
+      "research_only": false,
+      "raw_value": "5.00"
+    },
+    {
+      "test_code": "RBC",
+      "test_name": "RBC",
+      "value": "5.00",
+      "unit": "u",
+      "flags": "~N",
+      "reference_range": "2-9",
+      "result_status": "F",
+      "research_only": false,
+      "raw_value": "5.00"
+    },
+    {
+      "test_code": "HGB",
+      "test_name": "HGB",
+      "value": "5.00",
+      "unit": "u",
+      "flags": "~N",
+      "reference_range": "2-9",
+      "result_status": "F",
+      "research_only": false,
+      "raw_value": "5.00"
+    },
+    {
+      "test_code": "HCT",
+      "test_name": "HCT",
+      "value": "5.00",
+      "unit": "u",
+      "flags": "~N",
+      "reference_range": "2-9",
+      "result_status": "F",
+      "research_only": false,
+      "raw_value": "5.00"
+    },
+    {
+      "test_code": "MCV",
+      "test_name": "MCV",
+      "value": "5.00",
+      "unit": "u",
+      "flags": "~N",
+      "reference_range": "2-9",
+      "result_status": "F",
+      "research_only": false,
+      "raw_value": "5.00"
+    },
+    {
+      "test_code": "MCH",
+      "test_name": "MCH",
+      "value": "5.00",
+      "unit": "u",
+      "flags": "~N",
+      "reference_range": "2-9",
+      "result_status": "F",
+      "research_only": false,
+      "raw_value": "5.00"
+    },
+    {
+      "test_code": "MCHC",
+      "test_name": "MCHC",
+      "value": "5.00",
+      "unit": "u",
+      "flags": "~N",
+      "reference_range": "2-9",
+      "result_status": "F",
+      "research_only": false,
+      "raw_value": "5.00"
+    },
+    {
+      "test_code": "RDW-CV",
+      "test_name": "RDW-CV",
+      "value": "5.00",
+      "unit": "u",
+      "flags": "~N",
+      "reference_range": "2-9",
+      "result_status": "F",
+      "research_only": false,
+      "raw_value": "5.00"
+    },
+    {
+      "test_code": "RDW-SD",
+      "test_name": "RDW-SD",
+      "value": "5.00",
+      "unit": "u",
+      "flags": "~N",
+      "reference_range": "2-9",
+      "result_status": "F",
+      "research_only": false,
+      "raw_value": "5.00"
+    },
+    {
+      "test_code": "PLT",
+      "test_name": "PLT",
+      "value": "5.00",
+      "unit": "u",
+      "flags": "~N",
+      "reference_range": "2-9",
+      "result_status": "F",
+      "research_only": false,
+      "raw_value": "5.00"
+    },
+    {
+      "test_code": "MPV",
+      "test_name": "MPV",
+      "value": "5.00",
+      "unit": "u",
+      "flags": "~N",
+      "reference_range": "2-9",
+      "result_status": "F",
+      "research_only": false,
+      "raw_value": "5.00"
+    },
+    {
+      "test_code": "PDW",
+      "test_name": "PDW",
+      "value": "5.00",
+      "unit": "u",
+      "flags": "~N",
+      "reference_range": "2-9",
+      "result_status": "F",
+      "research_only": false,
+      "raw_value": "5.00"
+    },
+    {
+      "test_code": "PCT",
+      "test_name": "PCT",
+      "value": "5.00",
+      "unit": "u",
+      "flags": "~N",
+      "reference_range": "2-9",
+      "result_status": "F",
+      "research_only": false,
+      "raw_value": "5.00"
+    },
+    {
+      "test_code": "P-LCR",
+      "test_name": "P-LCR",
+      "value": "5.00",
+      "unit": "u",
+      "flags": "~N",
+      "reference_range": "2-9",
+      "result_status": "F",
+      "research_only": false,
+      "raw_value": "5.00"
+    },
+    {
+      "test_code": "P-LCC",
+      "test_name": "P-LCC",
+      "value": "5.00",
+      "unit": "u",
+      "flags": "~N",
+      "reference_range": "2-9",
+      "result_status": "F",
+      "research_only": false,
+      "raw_value": "5.00"
+    }
+  ],
+  "instrument_metadata": {
+    "adapter": "madina_dh3x",
+    "warnings": [],
+    "comments": [],
+    "orders": [
+      {
+        "accession": "000014",
+        "control_id": "TEST-01",
+        "image_fields": [
+          "PLT",
+          "RBC",
+          "WBC"
+        ]
+      }
+    ]
+  }
+}

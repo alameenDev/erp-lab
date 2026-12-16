@@ -29,7 +29,7 @@ class BridgeCbcService
             $device = LabDevice::whereKey($source->device_id_fk)->lockForUpdate()->first();
             $result = DeviceResult::whereKey($source->id)->lockForUpdate()->firstOrFail();
             if (! $device || ! $result->delivery_id ||
-                ! in_array($result->instrument_metadata['adapter'] ?? null, ['dxh500', 'np21h', 'bm850', 'horiba_es60'], true)) {
+                ! in_array($result->instrument_metadata['adapter'] ?? null, ['dxh500', 'np21h', 'bm850', 'horiba_es60', MadinaDh3x::ADAPTER], true)) {
                 return ['applied' => false, 'message' => 'هذه الرسالة ليست من ربط جهاز CBC مدعوم.'];
             }
             if ($result->status === 'applied' && ! $replace) {
@@ -39,6 +39,14 @@ class BridgeCbcService
             $settings = $device->bridgeSettings();
             if ($settings['adapter'] !== $result->instrument_metadata['adapter']) {
                 return $this->hold($result, 'موديل الرسالة لا يطابق إعدادات الجهاز في هذا المختبر.');
+            }
+            $isMadina = $settings['adapter'] === MadinaDh3x::ADAPTER;
+            if ($isMadina && !MadinaDh3x::permits($device->lab_id_fk)) {
+                return $this->hold($result, 'الجهاز لا يخص مختبر المدينة الطبي الحديث.');
+            }
+            if ($isMadina && (($result->instrument_metadata['dh3x_hold'] ?? true) ||
+                count($result->instrument_metadata['dh3x_histograms'] ?? []) !== 3)) {
+                return $this->hold($result, 'DH3x: محفوظة للمراجعة فقط. تحقق من التنبيهات والقيم والصور، ثم أعد إرسال نتيجة سليمة.');
             }
             $interfaceCode = $settings['cbc_interface_code'];
             $tenantIds = User::where('creator_id', $device->lab_id_fk)->pluck('id')->all();
@@ -110,7 +118,7 @@ class BridgeCbcService
             $isNp21 = ($result->instrument_metadata['adapter'] ?? '') === 'np21h';
             $isBm850 = ($result->instrument_metadata['adapter'] ?? '') === 'bm850';
             $isHoriba = ($result->instrument_metadata['adapter'] ?? '') === 'horiba_es60';
-            $allowedCodes = $isHoriba ? HoribaEs60::CODES : ($isBm850 ? self::BM850_CODES : ($isNp21 ? self::NP21_CODES : self::CODES));
+            $allowedCodes = $isHoriba ? HoribaEs60::CODES : ($isBm850 ? self::BM850_CODES : (($isNp21 || $isMadina) ? self::NP21_CODES : self::CODES));
             $horibaProfile = null;
             if ($isHoriba && ($result->instrument_metadata['ranges_confirmed'] ?? false)) {
                 $horibaProfile = HoribaEs60::selectProfile($invoice->patient, (string) ($result->instrument_metadata['analyzer_sex'] ?? ''), $invoice->registration_date ?? $invoice->created_at, HoribaEs60::expandedApproved($device->id));
@@ -144,13 +152,16 @@ class BridgeCbcService
             if ($isBm850 && count($rows) !== 22) {
                 return $this->hold($result, 'BM850: يجب استلام 22 نتيجة CBC كاملة.');
             }
+            if ($isMadina && count($rows) !== 21) {
+                return $this->hold($result, 'DH3x: يجب استلام 21 قيمة CBC كاملة.');
+            }
             if ($isNp21 && count($rows) !== 21) {
                 return $this->hold($result, 'NP-21H: يجب استلام 21 نتيجة CBC كاملة.');
             }
             if ($isHoriba && (count($seen) !== 18 || count($rows) !== 16)) {
                 return $this->hold($result, 'HORIBA: يجب استلام 18 نتيجة CBC كاملة.');
             }
-            if ($isNp21 || $isBm850 || $isHoriba) {
+            if ($isNp21 || $isBm850 || $isHoriba || $isMadina) {
                 usort($rows, fn ($a, $b) => array_search($a['name'], $allowedCodes, true) <=> array_search($b['name'], $allowedCodes, true));
             }
             if (! $rows) {
@@ -171,6 +182,9 @@ class BridgeCbcService
                         : array_map(fn ($o) => empty($o['flags']) ? '' : $o['test_code'].': '.$o['flags'], $result->parsed_results ?? [])
                 )))),
             ];
+            if ($isMadina) {
+                $content['dh3x_histograms'] = $result->instrument_metadata['dh3x_histograms'];
+            }
             // Preserve the source message; editable invoice rows generate the report snapshot.
             if ($field) {
                 $items[$index]['result'] = null;
@@ -221,11 +235,26 @@ class BridgeCbcService
     }
 
     /** Rebuild printable HTML from edited rows, including package/group snapshots. */
-    public function prepareEditedTests(?array $tests): ?array
+    public function prepareEditedTests(?array $tests, ?Invoice $invoice = null, ?string $parentKey = null): ?array
     {
         if ($tests === null) return null;
+        $panels = $invoice ? $this->originalPanels($invoice) : [];
         foreach ($tests as &$test) {
             $content = $this->decode($test['content'] ?? []);
+            // Image bytes come only from this invoice's persisted CBC, never from the browser.
+            $testId = (int) ($test['test_id_fk'] ?? $test['id'] ?? 0);
+            $saved = $panels[($parentKey ?? 'direct').':'.$testId] ?? null;
+            if (array_key_exists('dh3x_histograms', $content)) {
+                unset($content['dh3x_histograms']);
+                $test['content'] = $content;
+            }
+            if ($saved) {
+                if (empty($content['bridge_cbc']) || !isset($content['device_result_id']) ||
+                    ($saved['device_result_id'] ?? null) !== $content['device_result_id']) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(['tests' => 'تم تغيير نتيجة الجهاز. أعد فتح الفاتورة قبل الحفظ.']);
+                }
+                $content['dh3x_histograms'] = $saved['dh3x_histograms'];
+            }
             if (! empty($content['bridge_cbc'])) {
                 $rows = $this->decode($test['sub_tests'] ?? []);
                 \Illuminate\Support\Facades\Validator::make(['rows' => $rows], [
@@ -246,11 +275,32 @@ class BridgeCbcService
                 $test['sub_tests'] = $rows;
             }
             if (isset($test['tests']) && is_array($test['tests'])) {
-                $test['tests'] = $this->prepareEditedTests($test['tests']);
+                $key = isset($test['package_id_fk']) ? 'package:'.$test['package_id_fk'] : 'group:'.($test['test_group_id_fk'] ?? '');
+                $test['tests'] = $this->prepareEditedTests($test['tests'], $invoice, $key);
             }
         }
         unset($test);
         return $tests;
+    }
+
+    /** Index only stored DH3x panels on the locked invoice, including nested CBCs. */
+    private function originalPanels(Invoice $invoice): array
+    {
+        $panels = [];
+        foreach ($invoice->invoiceTestRels as $rel) {
+            if ($rel->test_id_fk && isset($rel->content['dh3x_histograms'])) {
+                $panels['direct:'.$rel->test_id_fk] = $rel->content;
+            }
+            foreach (['package_tests'=>'package:'.$rel->package_id_fk, 'test_group_tests'=>'group:'.$rel->test_group_id_fk] as $field => $key) {
+                foreach ($this->decode($rel->$field) as $item) {
+                    $content = $this->decode($item['content'] ?? []);
+                    if (isset($content['dh3x_histograms'])) {
+                        $panels[$key.':'.($item['test_id_fk'] ?? $item['id'] ?? '')] = $content;
+                    }
+                }
+            }
+        }
+        return $panels;
     }
 
     private function hold(DeviceResult $result, string $message): array

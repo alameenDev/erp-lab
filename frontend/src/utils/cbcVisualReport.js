@@ -80,7 +80,7 @@ export function cbcVisualHtml(html, item, settings = {}) {
   wrapper.append(el('p', 'Hematology / Results and reference intervals', 'font-size:11px;margin:0 0 12px;color:#52666d;'));
 
   // No summary scale when the reference range is hidden or not safely numeric.
-  const summaries = ['WBC', 'RBC', 'HGB', 'PLT'].map(code => info.filter(r => r.name.toUpperCase() === code)).filter(matches => matches.length === 1).map(([r]) => r);
+  const summaries = item.content?.dh3x_histograms ? [] : ['WBC', 'RBC', 'HGB', 'PLT'].map(code => info.filter(r => r.name.toUpperCase() === code)).filter(matches => matches.length === 1).map(([r]) => r);
   if (summaries.length && showsReferenceRange(item)) {
     const summary = el('div', null, `border-radius:7px;background:${soft}!important;padding:10px 12px;margin:0 0 14px;`);
     summary.dataset.reportKeepTogether = ''; summary.className = 'cbc-graphical-summary';

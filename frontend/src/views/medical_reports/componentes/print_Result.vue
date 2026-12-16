@@ -21,6 +21,7 @@ import { commentText, commentHtml, reportCommentsVisible, templateExtraComments 
 import ReportResultFlag from "./ReportResultFlag.vue";
 import ResultHistoryTable from '@/components/ResultHistoryTable.vue';
 import { isDeviceCbc, cbcHistoryLayout, cbcHistoryHtml, cbcSeparateHistory } from '@/utils/cbcResultHistory';
+import Dh3xHistograms from '@/components/Dh3xHistograms.vue';
 import { cbcVisualHtml } from '@/utils/cbcVisualReport';
 import { reportHistoryRows } from '@/utils/resultHistory';
 import ReportPreviousResults from '@/components/ReportPreviousResults.vue';
@@ -913,6 +914,8 @@ const generateBarcodeImage = (value) => {
           <section v-if="kind === 'template'" class="template-section" data-report-section data-report-isolated="true">
             <div v-if="cIdx === 0 && isDeviceCbc(tTest) && tTest.report_container_name" style="font-size:13px;font-weight:600;margin-bottom:6px;" dir="auto">{{ tTest.report_container_name }}</div>
             <div v-html="chunk"></div>
+            <Dh3xHistograms v-if="isDeviceCbc(tTest) && tTest.content?.dh3x_histograms && cIdx === templateChunks(tTest).length - 1"
+              :images="tTest.content.dh3x_histograms" report />
             <template v-if="showComments && cIdx === templateChunks(tTest).length - 1">
               <ReportComment v-for="(comment, ci) in templateExtraComments(tTest)" :key="ci" :value="comment.text" :label="comment.label" />
             </template>
