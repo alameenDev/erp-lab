@@ -22,6 +22,18 @@ final class MadinaDh3x
         '32207-3'=>'PDW', '11003'=>'PCT', '48386-7'=>'P-LCR', '34167-7'=>'P-LCC',
     ];
     private const IMAGES = ['12003'=>'WBC', '12053'=>'RBC', '12103'=>'PLT'];
+    /**
+     * Interpretive flags that only describe an abnormal count or RBC size (e.g. 13301
+     * Erythrocytosis, 15199-3 Microcytes). They are common in real patients, so they are kept
+     * as review messages and do not hold the draft. Suspect/sample-quality flags (clumps,
+     * abnormal distribution, 13001 = T, anything unknown) still hold the result.
+     */
+    private const CLINICAL_FLAGS = [
+        'leucocytosis', 'leukocytosis', 'leucopenia', 'leukopenia', 'neutrophilia', 'neutropenia',
+        'lymphocytosis', 'lymphopenia', 'monocytosis', 'eosinophilia', 'basophilia',
+        'erythrocytosis', 'anemia', 'anaemia', 'microcytosis', 'macrocytosis', 'microcytes', 'macrocytes',
+        'anisocytosis', 'hypochromia', 'thrombocytosis', 'thrombocytopenia',
+    ];
     private const DETAILS = ['02001','02002','02003','30525-0','09001','03001',
         '12001','12004','12002','12051','12052','12101','12102'];
 
@@ -139,6 +151,9 @@ final class MadinaDh3x
                 if ($code === '09001' && $r[5] !== '') $comments[] = ['scope'=>'sample','code'=>$code,'text'=>$r[5]];
             } elseif ($code === '13001' && $r[2] === 'IS' && $r[5] === 'F') {
                 $details[$code] = $r[5];
+            } elseif ($r[2] === 'IS' && in_array($r[5], ['T', 'F'], true) && in_array(strtolower(trim($name)), self::CLINICAL_FLAGS, true)) {
+                // Raised flags stay visible to the reviewer; F means "not raised".
+                if ($r[5] === 'T') $comments[] = ['scope'=>'flag','code'=>substr($code, 0, 40),'text'=>mb_substr($name.': T', 0, 220)];
             } else {
                 $holds['flags'] = 'تنبيه أو حقل إضافي من الجهاز؛ تحقق من العينة قبل إعادة الإرسال.';
                 $comments[] = ['scope'=>'sample','code'=>substr($code, 0, 40),'text'=>mb_substr($name.': '.$r[5], 0, 220)];

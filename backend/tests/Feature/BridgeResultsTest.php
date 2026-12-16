@@ -114,6 +114,44 @@ class BridgeResultsTest extends TestCase
         }
     }
 
+    public function test_madina_clinical_flags_fill_the_draft_and_stay_visible_but_suspect_flags_hold(): void
+    {
+        [$device, $invoice, $test, $rel, $p] = $this->madinaFixture();
+        $flags = "OBX|28|IS|13301^Erythrocytosis^99MRC||T||||||F\rOBX|29|IS|15199-3^Microcytes^99MRC||T||||||F\r"
+            ."OBX|30|IS|13101^Leucopenia^99MRC||F||||||F\r";
+        $post = $p; $post['raw_message'] = $p['raw_message'].$flags; $post['delivery_id'] = hash('sha256', $post['raw_message']);
+        $id = $this->postJson('/api/device/bridge/results', $post)->assertCreated()
+            ->assertJsonPath('held', false)->assertJsonPath('status', 'applied')->json('id');
+        $messages = $rel->fresh()->content['review_messages'];
+        $this->assertContains('Erythrocytosis: T', $messages);
+        $this->assertContains('Microcytes: T', $messages);
+        $this->assertNotContains('Leucopenia: T', $messages, 'F means the flag is not raised');
+        $this->assertSame([], DeviceResult::findOrFail($id)->instrument_metadata['warnings']);
+
+        $rel->update(['sub_tests' => null, 'content' => null]);
+        $suspect = $post; $suspect['raw_message'] .= "OBX|31|IS|14101^PLT Clump?^99MRC||T||||||F\r";
+        $suspect['delivery_id'] = hash('sha256', $suspect['raw_message']);
+        $this->postJson('/api/device/bridge/results', $suspect)->assertCreated()
+            ->assertJsonPath('held', true)->assertJsonPath('status', 'matched');
+        $this->assertNull($rel->fresh()->sub_tests);
+    }
+
+    public function test_madina_result_held_by_older_rules_is_rechecked_when_applied(): void
+    {
+        [$device, $invoice, $test, $rel, $p] = $this->madinaFixture();
+        $device->update(['connection_config' => array_merge($device->connection_config ?? [], ['automatic_invoice_apply' => false])]);
+        $post = $p; $post['raw_message'] = $p['raw_message']."OBX|28|IS|13301^Erythrocytosis^99MRC||T||||||F\r";
+        $post['delivery_id'] = hash('sha256', $post['raw_message']);
+        $saved = DeviceResult::findOrFail($this->postJson('/api/device/bridge/results', $post)->assertCreated()->json('id'));
+        // As stored before this change: the flag held the result.
+        $saved->update(['instrument_metadata' => array_merge($saved->instrument_metadata, ['dh3x_hold' => true,
+            'warnings' => ['تنبيه أو حقل إضافي من الجهاز؛ تحقق من العينة قبل إعادة الإرسال.']])]);
+        $rel->update(['sub_tests' => null, 'content' => null]);
+        $this->assertTrue(app(\App\Services\BridgeCbcService::class)->apply($saved->fresh(), true)['applied']);
+        $this->assertCount(21, $rel->fresh()->sub_tests);
+        $this->assertFalse($saved->fresh()->instrument_metadata['dh3x_hold']);
+    }
+
     public function test_madina_profile_is_found_when_the_account_is_named_markaz(): void
     {
         [$device] = $this->madinaFixture();
