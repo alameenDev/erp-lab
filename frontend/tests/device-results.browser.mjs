@@ -104,6 +104,46 @@ try {
     await new Promise(resolve => setTimeout(resolve, 300));
   });
   assert.equal(await page.evaluate(() => inboxFixture.store.pollingInterval), null, 'late catalog load cannot restart polling after leaving');
+  await page.setViewportSize({width: 1280, height: 850});
+  await page.evaluate(async () => {
+    inboxFixture.flags.mapping = true;
+    inboxFixture.flags.edit = true;
+    Object.assign(inboxFixture.rows[0], {device_id_fk:3, device:{id:3, name:'FA50'}, delivery_id:'fa50-test',
+      parsed_results:[{test_name:'TSH', unit:'mIU/L', value:'2.5'}],
+      instrument_metadata:{adapter:'genrui_fa50', mapping_key:'ts', warnings:[]}});
+    await inboxFixture.router.push('/devices?tab=results&status=all');
+  });
+  await button(await page.evaluate(() => inboxFixture.t('add'))).click();
+  const lab = page.locator('#device-lab');
+  const model = page.locator('#bridge-model');
+  await lab.selectOption('42');
+  await model.selectOption('genrui_fa50');
+  assert.equal(await page.locator('#cbc-code').count(), 0);
+  assert.equal(await page.evaluate(() => inboxFixture.store.record.device_type), 'immunoassay');
+  assert.equal(await page.evaluate(() => inboxFixture.store.record.connection_config.port), 8080);
+  await lab.selectOption('43');
+  assert.equal(await model.locator('option[value="genrui_fa50"]').count(), 0);
+  assert.equal(await model.inputValue(), 'dxh500');
+  await button(await page.evaluate(() => inboxFixture.t('close'))).click();
+  const fa50 = rows().first();
+  await fa50.getByText('بانتظار ربط التحليل').waitFor();
+  assert.equal(await fa50.getByText('استبدال نتيجة CBC بهذا الإرسال').count(), 0);
+  assert.equal(await fa50.getByText(applyLabel).count(), 0);
+  await fa50.getByText('ربط التحاليل').click();
+  await page.locator('#fa50-search').fill('T01');
+  const selector = page.locator('#fa50-target');
+  assert.equal(await selector.locator('option').count(), 2);
+  await selector.selectOption('11');
+  await button('حفظ الربط').click();
+  await button('إلغاء الربط').waitFor();
+  assert.equal(await page.evaluate(() => inboxFixture.flags.mapped), 11);
+  await button('إلغاء الربط').click();
+  await button('إلغاء الربط').waitFor({state:'hidden'});
+  assert.equal(await page.evaluate(() => inboxFixture.flags.mapped), null);
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => inboxFixture.router.push('/medical_reports'));
+  await shortcut.waitFor();
+  console.log('PASS: FA50 unmapped results, scoped test search, mapping and unlinking');
   await page.evaluate(() => { inboxFixture.flags.view = false; });
   await shortcut.waitFor({state: 'hidden'});
   assert.deepEqual(errors, []);

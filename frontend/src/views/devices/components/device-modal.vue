@@ -11,13 +11,18 @@ const { record, dialog, options } = storeToRefs(devicesStore);
 const saving = ref(false);
 const profiles = computed(() => options.value.profiles.filter(p => !p.lab_id || Number(p.lab_id) === Number(record.value.lab_id_fk)));
 const changeLab = () => {
-     if (!selectedProfile.value) record.value.connection_config.bridge_adapter = 'dxh500';
+     if (!selectedProfile.value) {
+          record.value.connection_config.bridge_adapter = 'dxh500';
+          chooseProfile();
+     }
 };
 const selectedProfile = computed(() => profiles.value.find((p) => p.id === record.value.connection_config.bridge_adapter));
+const isFa50 = computed(() => selectedProfile.value?.id === 'genrui_fa50');
 const chooseProfile = () => {
      record.value.connection_type = "tcp";
-     record.value.device_type = "hematology";
-     if (!record.value.connection_config.port || selectedProfile.value?.id === "madina_dh3x") record.value.connection_config.port = selectedProfile.value?.port;
+     record.value.device_type = isFa50.value ? 'immunoassay' : 'hematology';
+     record.value.connection_config.port = selectedProfile.value?.port;
+     if (isFa50.value) record.value.connection_config.automatic_invoice_apply = false;
 };
 const { AddDevice, UpdateDevice } = devicesStore;
 
@@ -103,11 +108,14 @@ const close = () => {
                                              </select>
                                              <p class="text-xs text-slate-500 mt-1" dir="ltr">{{ selectedProfile?.protocol }}</p>
                                         </div>
-                                        <div>
+                                        <p v-if="isFa50" class="text-sm bg-teal-50 text-teal-900 rounded-lg p-3 md:col-span-2">
+                                             {{ lang === 'ar' ? 'احفظ الجهاز ثم اختر «ربط التحاليل». تصل النتائج إلى صندوق المراجعة قبل نقلها إلى مسودة الفاتورة.' : 'Save this device, then open Test mapping. Review results in the inbox before applying a draft.' }}
+                                        </p>
+                                        <div v-else>
                                              <label for="cbc-code" class="block text-sm font-medium text-gray-700 mb-1">CBC Interface Code</label>
                                              <input id="cbc-code" v-model="record.connection_config.cbc_interface_code" required maxlength="100" pattern="[A-Za-z0-9_.-]+" class="w-full px-3 py-2 border border-gray-300 rounded-lg" dir="ltr" />
                                         </div>
-                                        <div>
+                                        <div v-if="!isFa50">
                                              <label for="result-destination" class="block text-sm font-medium text-gray-700 mb-1">Result Handling</label>
                                              <select id="result-destination" v-model="record.connection_config.automatic_invoice_apply" class="w-full px-3 py-2 border border-gray-300 rounded-lg">
                                                   <option :value="true">Match barcode and fill invoice draft</option>
@@ -171,7 +179,7 @@ const close = () => {
                                         <div class="grid grid-cols-2 gap-3">
                                              <div>
                                                   <label class="block text-sm font-medium text-gray-700 mb-1">Analyzer IP Address</label>
-                                                  <input v-model="record.connection_config.ip" type="text" placeholder="192.168.1.80" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500" />
+                                                  <input v-model="record.connection_config.ip" type="text" :placeholder="isFa50 ? '192.168.3.232' : '192.168.1.80'" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500" />
                                              </div>
                                              <div>
                                                   <label class="block text-sm font-medium text-gray-700 mb-1">Host Port</label>
