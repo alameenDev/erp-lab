@@ -14,10 +14,12 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // ASTM hashes and non-numeric result strings must retain their exact bytes.
         $middleware->trimStrings(except: [
-            fn (\Illuminate\Http\Request $request) => $request->is('api/device/bridge/results'),
+            fn (\Illuminate\Http\Request $request) => $request->is('api/device/bridge/results')
+                || ($request->is('api/device/results') && \App\Services\GenruiFa50::isFrame($request)),
         ]);
         $middleware->convertEmptyStringsToNull(except: [
-            fn (\Illuminate\Http\Request $request) => $request->is('api/device/bridge/results'),
+            fn (\Illuminate\Http\Request $request) => $request->is('api/device/bridge/results')
+                || ($request->is('api/device/results') && \App\Services\GenruiFa50::isFrame($request)),
         ]);
         $middleware->append([
             \App\Demo\DemoGuard::class,

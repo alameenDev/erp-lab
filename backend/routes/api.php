@@ -601,6 +601,8 @@ Route::group(['middleware' => ['auth:sanctum', \App\Http\Middleware\RestrictAtte
     /**
      * Lab Devices Routes
      */
+    Route::get('devices/{id}/test-mappings', [\App\Http\Controllers\DeviceTestMappingController::class, 'index'])->whereNumber('id');
+    Route::put('devices/{id}/test-mappings', [\App\Http\Controllers\DeviceTestMappingController::class, 'update'])->whereNumber('id');
     Route::get('devices/options', [LabDeviceController::class, 'options']);
     Route::get('devices', [LabDeviceController::class, 'index']);
     Route::post('devices/create', [LabDeviceController::class, 'store']);

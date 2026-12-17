@@ -6,6 +6,7 @@ use App\Models\DeviceResult;
 use App\Models\Invoice;
 use App\Models\LabDevice;
 use App\Services\MadinaDh3x;
+use App\Services\GenruiFa50;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -23,6 +24,11 @@ class BridgeResultController extends DeviceResultController
             return response()->json(['message' => 'Bridge database migration is required'], 503);
         }
         $settings = $device->bridgeSettings();
+        $fa50 = $settings['adapter'] === GenruiFa50::ADAPTER;
+        if ($fa50) {
+            GenruiFa50::authorizeDevice($device);
+            abort_unless(Schema::hasTable('device_test_mappings'), 503, 'FA50 migration required');
+        }
         $madina = $settings['adapter'] === MadinaDh3x::ADAPTER;
         if ($madina && !MadinaDh3x::permits($device->lab_id_fk)) {
             return response()->json(['message' => 'Incorrect DH3x laboratory'], 403);
@@ -34,7 +40,7 @@ class BridgeResultController extends DeviceResultController
 
         return response()->json([
             'protocol' => 'labbridge-v1', 'device_id' => $device->id,
-            'madina_histograms' => $madina,
+            'madina_histograms' => $madina, 'fa50_mapping' => $fa50,
             'device_name' => $device->name, 'lab_id' => (int) $device->lab_id_fk, 'lab_name' => $device->lab?->name,
             'idempotency' => true, 'adapters' => [$settings['adapter']],
             'storage' => 'device_results', 'automatic_invoice_apply' => $settings['automatic_invoice_apply'],

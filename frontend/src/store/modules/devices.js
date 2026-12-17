@@ -106,9 +106,9 @@ export const useDevicesStore = defineStore("devices", {
                     if (requestId === this.resultsRequestId) this.resultsLoading = false;
                }
           },
-          async ApplyResult(resultId, replaceExisting = false) {
+          async ApplyResult(resultId, replaceExisting = false, mappedTestId = undefined) {
                try {
-                    const { data } = await $http.post(`/device-results/${resultId}/apply`, { replace_existing: replaceExisting });
+                    const { data } = await $http.post(`/device-results/${resultId}/apply`, { replace_existing: replaceExisting, mapped_test_id: mappedTestId });
                     await Promise.allSettled([this.GetDeviceResults(), this.GetDevices()]);
                     return data;
                } catch (error) {

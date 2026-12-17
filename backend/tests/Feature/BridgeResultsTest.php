@@ -29,6 +29,124 @@ class BridgeResultsTest extends TestCase
                 'comments' => [['scope' => 'sample', 'code' => '', 'text' => 'Lyse Expired']], 'orders' => []]];
     }
 
+
+    private function fa50Fixture(): array
+    {
+        [$device,$invoice,$test,$rel] = $this->cbcFixture();
+        config(['madina.lab_id'=>null]);
+        $owner = $device->lab;
+        $owner->update(['name'=>'مركز المدينه الطبي الحديث']);
+        $owner->givePermissionTo(['devices view','devices edit','devices create','medical reports update']);
+        $this->actingAs($owner);
+        $this->getJson('/api/devices/options')->assertOk()->assertJsonFragment(['id'=>'genrui_fa50']);
+        $this->putJson('/api/devices/update', ['id'=>$device->id,'name'=>'FA50','connection_type'=>'tcp',
+            'device_type'=>'immunoassay','connection_config'=>['bridge_adapter'=>'genrui_fa50']])->assertOk();
+        $this->postJson('/api/device/bridge/heartbeat')->assertOk()->assertJsonPath('fa50_mapping', true)
+            ->assertJsonPath('automatic_invoice_apply', false);
+        $invoice->update(['barcode'=>'000047']);
+        $test->update(['name'=>'Thyrotropin','shortcut'=>'T01','unit'=>'mIU/L','result_type_id_fk'=>\App\Models\ResultType::where('result_type_name','Number')->value('id'),'interface_code'=>null]);
+        $raw = "MSH|^~\\&|Genius|FA50|||20261216120000||ORU^R01|M1|P|2.3.1\r"
+            ."OBR|1||S1||001|TSH|20261216120000||||||||\rOBX|1|NM||TSH|2.5|mIU/L|0.3-4.0|N|||F|||0-100\r";
+        $p = ['specimen_barcode'=>'000047', 'raw_message'=>$raw, 'device_id'=>$device->id,
+            'parsed_results'=>[['test_code'=>'507046886858959','test_name'=>'TSH','value'=>'2.5','unit'=>'mIU/L',
+                'flags'=>'N','reference_range'=>'0.3-4.0']]];
+        return [$device,$invoice,$test,$rel,$p,"/api/devices/{$device->id}/test-mappings"];
+    }
+
+    public function test_fa50_discovers_before_mapping_and_reuses_inbox_without_overwriting(): void
+    {
+        [$device,$invoice,$test,$rel,$p,$maps] = $this->fa50Fixture();
+        $this->getJson($maps)->assertOk()->assertJsonCount(6,'rows')->assertJsonFragment(['code'=>'507046886858959']);
+        $p['raw_message'] = str_replace('TSH','TSH-NEW',$p['raw_message']);
+        unset($p['parsed_results'][0]['test_name']); // older PRO supplies only the technician's local shortcut
+        $p['parsed_results'][0]['test_code'] = 'T01';
+        $id = $this->postJson('/api/device/results',$p)->assertCreated()->assertJsonPath('invoice_matched',true)->json('id');
+        $this->assertSame($p['raw_message'],DeviceResult::find($id)->raw_message);
+        $url = "/api/device-results/$id/apply";
+        $apply = ['mapped_test_id'=>$test->id];
+        $this->postJson($url,$apply)->assertStatus(409);
+        $key = $this->getJson($maps)->assertJsonCount(7,'rows')->assertJsonPath('rows.0.name','TSH-NEW')->json('rows.0.key');
+        $link = ['key'=>$key,'test_id'=>$test->id,'previous_id'=>null];
+        $this->putJson($maps,$link)->assertOk();
+        $this->getJson('/api/device-results')->assertOk()->assertJsonPath('data.0.mapped_test.name','Thyrotropin');
+        $this->postJson($url,$apply+['replace_existing'=>true])->assertUnprocessable();
+        $rel->update(['result'=>'0']);
+        $this->postJson($url,$apply)->assertUnprocessable();
+        $this->assertSame('0',$rel->fresh()->result);
+        $rel->update(['result'=>null]);
+        $invoice->update(['is_signed'=>true]);
+        $this->postJson($url,$apply)->assertUnprocessable();
+        $invoice->update(['is_signed'=>false]);
+        $invoice->forceFill(['report_sent_at'=>now()])->save();
+        $this->postJson($url,$apply)->assertUnprocessable();
+        $invoice->forceFill(['report_sent_at'=>null])->save();
+        $this->postJson($url,$apply)->assertOk();
+        $this->assertSame('2.5',$rel->fresh()->result);
+        $this->assertFalse($rel->fresh()->is_done);
+        $this->postJson($url,$apply)->assertUnprocessable();
+        $p['raw_message'] = str_replace('|M1|','|M2|',$p['raw_message']);
+        $this->postJson('/api/device/results',$p)->assertCreated()->assertJsonPath('duplicate',true);
+        $p['specimen_barcode']='47';
+        $this->postJson('/api/device/results',$p)->assertStatus(409);
+        $this->assertDatabaseCount('device_results',1);
+        $this->putJson($maps,['key'=>$key,'test_id'=>null,'previous_id'=>$test->id])->assertOk();
+        $this->getJson('/api/device-results')->assertJsonPath('data.0.mapped_test.name','Thyrotropin');
+    }
+
+    public function test_fa50_rejects_cross_lab_wrong_unit_stale_mapping_and_mismatched_source(): void
+    {
+        [$device,$invoice,$test,$rel,$p,$maps] = $this->fa50Fixture();
+        $other = User::create(['name'=>'Other','email'=>'else@example.test','password'=>'test-password','role_id'=>2]);
+        $other->givePermissionTo(['devices view','devices edit','devices create']);
+        $foreign = LabTest::create(['lab_id_fk'=>$other->id,'name'=>'Foreign','unit'=>'mIU/L','result_type_id_fk'=>\App\Models\ResultType::where('result_type_name','Number')->value('id')]);
+        $rows = $this->getJson($maps)->assertJsonMissing(['name'=>'Foreign'])->json('rows');
+        $key = collect($rows)->firstWhere('name','TSH')['key'];
+        $link = ['key'=>$key,'previous_id'=>null];
+        $this->putJson($maps,$link+['test_id'=>$foreign->id])->assertUnprocessable();
+        $test->update(['unit'=>'IU/L']);
+        $this->putJson($maps,$link+['test_id'=>$test->id])->assertUnprocessable();
+        $test->update(['unit'=>'mIU/L']);
+        $this->putJson($maps,$link+['test_id'=>$test->id])->assertOk();
+        $this->putJson($maps,$link+['test_id'=>null])->assertStatus(409);
+        $device->lab->update(['name'=>'Renamed center']);
+        $new = $this->postJson('/api/devices/create',['name'=>'FA50 2','device_type'=>'immunoassay',
+            'connection_type'=>'tcp','connection_config'=>['bridge_adapter'=>'genrui_fa50']])->assertCreated()->json('device.id');
+        $this->getJson("/api/devices/$new/test-mappings")->assertJsonCount(6,'rows')->assertJsonMissing(['test_id'=>$test->id]);
+        $bad=$p;
+        $bad['parsed_results'][0]['value']='2.6';
+        $this->postJson('/api/device/results',$bad)->assertUnprocessable();
+        $bad=$p;
+        $bad['parsed_results'][0]['test_name']='Other';
+        $this->postJson('/api/device/results',$bad)->assertUnprocessable();
+        $bad=$p;
+        $bad['raw_message']=str_replace('|||F|||','|||P|||',$p['raw_message']);
+        $id=$this->postJson('/api/device/results',$bad)->assertCreated()->json('id');
+        $this->postJson("/api/device-results/$id/apply",['mapped_test_id'=>$test->id])->assertUnprocessable();
+        $this->assertNull($rel->fresh()->result);
+        $this->actingAs($other)->getJson($maps)->assertNotFound();
+        $this->getJson('/api/devices/options')->assertJsonMissing(['id'=>'genrui_fa50']);
+        $this->postJson('/api/devices/create',['name'=>'FA50','connection_config'=>['bridge_adapter'=>'genrui_fa50']])->assertForbidden();
+    }
+
+    public function test_fa50_only_fills_the_mapped_item_in_a_package_or_group(): void
+    {
+        [$device,$invoice,$test,$rel,$p,$maps] = $this->fa50Fixture();
+        $key = collect($this->getJson($maps)->json('rows'))->firstWhere('name','TSH')['key'];
+        $this->putJson($maps,['key'=>$key,'test_id'=>$test->id,'previous_id'=>null])->assertOk();
+        $package = Package::create(['lab_id_fk'=>$device->lab_id_fk,'name'=>'Package','price'=>0]);
+        $group = TestGroup::create(['lab_id_fk'=>$device->lab_id_fk,'group_name'=>'Test group']);
+        foreach (['package'=>$package,'test_group'=>$group] as $kind=>$model) {
+            $field = $kind.'_tests';
+            $rel->update(array_merge(['test_id_fk'=>null,'package_id_fk'=>null,'package_tests'=>null],
+                [$kind.'_id_fk'=>$model->id,$field=>[['test_id_fk'=>$test->id,'unit'=>'mIU/L'],['id'=>1234,'result'=>'1.3']]]));
+            $p['raw_message'] = str_replace('S1|','S1-new|',$p['raw_message']);
+            $id=$this->postJson('/api/device/results',$p)->assertCreated()->json('id');
+            $this->postJson("/api/device-results/$id/apply",['mapped_test_id'=>$test->id])->assertOk();
+            $this->assertSame(['2.5','1.3'],array_column($rel->fresh()->$field,'result'));
+            $p['raw_message'] = str_replace('S1-new|','S2|',$p['raw_message']);
+        }
+    }
+
     private function madinaFixture(): array
     {
         [$device, $invoice, $test, $rel] = $this->cbcFixture();
