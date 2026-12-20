@@ -356,6 +356,7 @@ const timeAgo = (dateStr) => {
                                    <td class="p-4 text-center">
                                         <template v-if="isFa50(result)">
                                              <bdi class="block font-semibold">{{ result.parsed_results[0].test_name }} · {{ result.parsed_results[0].value }} {{ result.parsed_results[0].unit }} {{ result.parsed_results[0].flags }}</bdi>
+                                             <span class="block text-xs">{{ lang === 'ar' ? 'كود الربط' : 'Interface code' }}: <bdi class="select-all">{{ result.parsed_results[0].test_code }}</bdi></span>
                                              <bdi v-if="result.mapped_test" class="block text-xs text-teal-800">{{ result.mapped_test.name }} #{{ result.mapped_test.id }}</bdi>
                                              <span v-else class="text-xs text-amber-800">{{ lang === 'ar' ? 'بانتظار ربط التحليل' : 'Test mapping needed' }}</span>
                                         </template>
