@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Models\{DeviceResult, Invoice, InvoiceTestRel, LabDevice, Test, User};
-use App\Http\Resources\TestResource;
 use Illuminate\Support\Facades\DB;
 
 /** Barcode + explicitly configured CBC panel, saved as a draft for staff review. */
@@ -89,26 +88,7 @@ class BridgeCbcService
                         ($field === 'test_group_tests' && ! $rel->test_group_id_fk)) {
                         continue;
                     }
-                    $items = $this->decode($rel->$field);
-                    if (! $items) {
-                        $models = $field === 'package_tests' ? $rel->package?->tests : $rel->testGroup?->tests;
-                        $items = TestResource::collection($models ?? [])->resolve();
-                    }
-                    // The invoice renderer includes group tests even when a package
-                    // already has a partial snapshot of its direct tests.
-                    if ($field === 'package_tests') {
-                        $seen = array_map(fn ($item) => (string) ($item['test_id_fk'] ?? $item['id'] ?? ''), $items);
-                        foreach ($rel->package?->testGroups ?? [] as $group) {
-                            foreach (TestResource::collection($group->tests)->resolve() as $item) {
-                                if (! in_array((string) $item['id'], $seen, true)) {
-                                    $item['test_group_name'] = $group->group_name;
-                                    $item['test_group_id_fk'] = $group->id;
-                                    $items[] = $item;
-                                    $seen[] = (string) $item['id'];
-                                }
-                            }
-                        }
-                    }
+                    $items = InvoiceTestItems::resolve($rel, $field);
                     foreach ($items as $i => $item) {
                         $testId = $item['test_id_fk'] ?? $item['id'] ?? null;
                         $test = $testId ? Test::find($testId) : null;

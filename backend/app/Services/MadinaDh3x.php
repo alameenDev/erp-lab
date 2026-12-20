@@ -44,6 +44,12 @@ final class MadinaDh3x
         if ($id !== null && $id !== '') {
             return ctype_digit((string) $id) && $owners->whereKey((int) $id)->exists() ? (int) $id : null;
         }
+        // A saved FA50 device pins the lab across renames. Never grant a second lab by reusing the name.
+        $pinned = \App\Models\LabDevice::where('connection_config->bridge_adapter', GenruiFa50::ADAPTER)
+            ->distinct()->limit(2)->pluck('lab_id_fk');
+        if ($pinned->isNotEmpty()) {
+            return $pinned->count() === 1 && $owners->whereKey($pinned->first())->exists() ? (int) $pinned->first() : null;
+        }
         // Arabic spelling variants only (the account may be named مختبر or مركز); duplicate names require an explicit ID.
         $ids = $owners->whereIn('name', self::NAMES)
             ->limit(2)->pluck('id');

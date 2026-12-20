@@ -59,6 +59,8 @@ class LabDevice extends Model
             ['id' => 'np21h', 'name' => 'Nipigon NP-21H', 'protocol' => 'HL7 2.3.1 / MLLP', 'port' => 5600],
         ];
         if ($madinaId) {
+            $profiles[] = ['id' => \App\Services\GenruiFa50::ADAPTER, 'name' => 'Genrui FA50 · Madina',
+                'protocol' => 'HL7 2.3.1 / MLLP · Per-test mapping', 'port' => 8080, 'lab_id' => $madinaId];
             $profiles[] = ['id' => \App\Services\MadinaDh3x::ADAPTER, 'name' => 'Dymind DH3x · Madina',
                 'protocol' => 'HL7 2.3.1 / MLLP · OBR-3 · WBC / RBC / PLT PNG', 'port' => 5600, 'lab_id' => $madinaId];
         }

@@ -6,6 +6,7 @@ use App\Models\DeviceResult;
 use App\Models\Invoice;
 use App\Models\InvoiceTestRel;
 use App\Models\LabDevice;
+use App\Services\GenruiFa50;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -28,6 +29,10 @@ class DeviceResultController extends Controller
             return response()->json(['message' => 'Invalid device token'], 401);
         }
 
+        if ($device->bridgeSettings()['adapter'] === GenruiFa50::ADAPTER) {
+            return app(GenruiFa50::class)->receive($device, $request);
+        }
+        abort_if(GenruiFa50::isFrame($request), 409, 'Select the FA50 device token.');
         if ($device->bridgeSettings()['adapter'] === \App\Services\MadinaDh3x::ADAPTER) {
             return response()->json(['message' => 'Use the DH3x bridge endpoint'], 409);
         }
@@ -188,6 +193,7 @@ class DeviceResultController extends Controller
         }
         $results = $query->orderByDesc('created_at')->orderByDesc('id')->paginate($filters['per_page'] ?? 25);
 
+        GenruiFa50::present($results->items());
         return response()->json([
             'data' => $results->items(),
             'pagination' => [
@@ -222,6 +228,9 @@ class DeviceResultController extends Controller
             }
         }
 
+        if (($result->instrument_metadata['adapter'] ?? '') === GenruiFa50::ADAPTER) {
+            return app(GenruiFa50::class)->apply($result, $request);
+        }
         if ($result->delivery_id) {
             $request->validate(['replace_existing' => 'sometimes|boolean']);
             $outcome = app(\App\Services\BridgeCbcService::class)->apply($result, $request->boolean('replace_existing'));
@@ -346,6 +355,7 @@ class DeviceResultController extends Controller
             return response()->json(['message' => 'Result not found'], 404);
         }
 
+        abort_if(($result->instrument_metadata['adapter'] ?? '') === GenruiFa50::ADAPTER, 422, 'FA50 requires an exact invoice barcode.');
         // Only allow matching for pending or failed results
         if (! in_array($result->status, ['pending', 'failed'])) {
             return response()->json(['message' => 'Only pending or failed results can be matched'], 422);
