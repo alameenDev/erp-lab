@@ -137,6 +137,12 @@ Route::post('device/bridge/heartbeat', [\App\Http\Controllers\BridgeResultContro
 Route::post('device/bridge/results', [\App\Http\Controllers\BridgeResultController::class, 'receive'])
     ->middleware(['throttle:60,1', \App\Http\Middleware\AuditActivity::class]);
 
+// Dedicated Madina FA50: minimal patient worklist and all-or-nothing batch to a verified invoice.
+Route::post('device/fa50/worklist', [\App\Http\Controllers\Fa50WorklistController::class, 'worklist'])
+    ->middleware('throttle:60,1,fa50-worklist');
+Route::post('device/fa50/batch', [\App\Http\Controllers\Fa50WorklistController::class, 'batch'])
+    ->middleware(['throttle:20,1,fa50-batch', \App\Http\Middleware\AuditActivity::class]);
+
 // Device Agent Routes (api_token auth via X-Device-Token header)
 Route::post('device/results', [DeviceResultController::class, 'receiveResults'])
     ->middleware(['throttle:60,1', \App\Http\Middleware\AuditActivity::class]);
