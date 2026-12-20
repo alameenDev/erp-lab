@@ -30,6 +30,32 @@ class BridgeResultsTest extends TestCase
     }
 
 
+    public function test_fa50_interface_code_applies_device_fields_only_to_current_draft(): void
+    {
+        [$device,$invoice,$test,$rel,$p] = $this->fa50Fixture();
+        $test->update(['unit'=>'old', 'interface_code'=>'507046886858959']);
+        $this->postJson('/api/device/results',$p)->assertCreated()->assertJsonPath('applied',true);
+        $this->assertSame('2.5', (string)$rel->fresh()->result);
+        $this->assertFalse((bool)$rel->fresh()->is_done);
+        $this->assertSame('old', $test->fresh()->unit);
+        $this->getJson('/api/invoices/'.$invoice->id)->assertOk()
+            ->assertJsonPath('tests.0.unit','mIU/L')
+            ->assertJsonPath('tests.0.test_reference_ranges.0.from','0.3')
+            ->assertJsonPath('tests.0.test_reference_ranges.0.to','4.0');
+        $rel->update(['result'=>'3.7']);
+        $this->postJson('/api/device/results',$p)->assertCreated()->assertJsonPath('duplicate',true);
+        $this->assertSame('3.7', (string)$rel->fresh()->result);
+    }
+
+    public function test_fa50_retry_after_code_setup_applies_without_device_mapping(): void
+    {
+        [$device,$invoice,$test,$rel,$p] = $this->fa50Fixture();
+        $this->postJson('/api/device/results',$p)->assertCreated()->assertJsonPath('applied',false);
+        $test->update(['interface_code'=>'507046886858959']);
+        $this->postJson('/api/device/results',$p)->assertCreated()->assertJsonPath('applied',true);
+        $this->assertSame('2.5', (string)$rel->fresh()->result);
+    }
+
     private function fa50Fixture(): array
     {
         [$device,$invoice,$test,$rel] = $this->cbcFixture();

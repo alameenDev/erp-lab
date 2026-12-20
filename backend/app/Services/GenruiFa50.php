@@ -118,6 +118,25 @@ final class GenruiFa50
                     'matched_at'=>$invoice ? now() : null, 'error_message'=>$warnings[0] ?? null,
                 ]);
             }
+            // Retry a previously unmatched delivery after the lab adds the code.
+            if (in_array($result->status, ['matched','pending'], true)
+                && empty($result->instrument_metadata['warnings'])) {
+                $targets = Mapping::catalog($device)->where('interface_code', $row['test_code'])
+                    ->lockForUpdate()->limit(2)->get();
+                if ($targets->isNotEmpty()) {
+                    try {
+                        $test = $targets->first();
+                        abort_if($targets->count() !== 1, 422, 'كود الربط مكرر في التحاليل.');
+                        $legacy = Mapping::where('device_id',$device->id)->where('source_key',$key)
+                            ->lockForUpdate()->value('test_id');
+                        abort_if($legacy && (int)$legacy !== $test->id, 422, 'ربط الجهاز القديم يشير إلى تحليل مختلف.');
+                        $this->writeDraft($device, $result, $test, true);
+                    } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+                        if ($e->getStatusCode() !== 422) throw $e;
+                        $result->update(['error_message'=>$e->getMessage()]);
+                    }
+                }
+            }
             // PRO's receipt describes invoice matching, not approval of a patient report.
             return response()->json(['id'=>$result->id, 'invoice_matched'=>(bool) $result->invoice_id_fk,
                 'status'=>$result->invoice_id_fk ? 'matched' : 'pending', 'duplicate'=>$duplicate,
@@ -163,49 +182,84 @@ final class GenruiFa50
             $test = Mapping::catalog($device)->lockForUpdate()->find($map->test_id);
             abort_unless($test && $map->unit !== '' && trim((string) $test->unit) === $map->unit
                 && trim($row['unit']) === $map->unit, 422, 'راجع تحليل النظام ووحدة القياس.');
-            $invoice = $this->invoice($device, $result->specimen_barcode);
-            abort_if(!$invoice || ($result->invoice_id_fk && $result->invoice_id_fk != $invoice->id),
-                422, 'لا توجد فاتورة واحدة مطابقة للباركود في المختبر.');
-            abort_if($invoice->is_signed || $invoice->signed_by_id_fk || $invoice->reportActionStatus()['sent'] || $invoice->is_done,
-                422, 'الفاتورة مكتملة أو موقعة أو مرسلة.');
-            $targets = [];
-            foreach (InvoiceTestRel::where('invoice_id_fk', $invoice->id)->lockForUpdate()->get() as $rel) {
-                if ($rel->test_id_fk) {
-                    if ($rel->test_id_fk == $test->id) $targets[] = [$rel, null, null, null];
-                    continue;
-                }
-                foreach (['package_tests'=>'package_id_fk', 'test_group_tests'=>'test_group_id_fk'] as $field=>$fk) {
-                    if (!$rel->$fk) continue;
-                    $items = InvoiceTestItems::resolve($rel, $field);
-                    foreach ($items as $i=>$item) {
-                        if (($item['test_id_fk'] ?? $item['id'] ?? null) == $test->id) {
-                            $targets[] = [$rel, $field, $i, $items];
-                        }
+            $this->writeDraft($device, $result, $test, false);
+            return response()->json(['applied_count'=>1, 'total_results'=>1]);
+        });
+    }
+
+    private function writeDraft($device, $result, $test, bool $automatic): void
+    {
+        $meta = $result->instrument_metadata;
+        $row = $result->parsed_results[0];
+        $invoice = $this->invoice($device, $result->specimen_barcode);
+        abort_if(!$invoice || ($result->invoice_id_fk && $result->invoice_id_fk != $invoice->id),
+            422, 'لا توجد فاتورة واحدة مطابقة للباركود في المختبر.');
+        abort_if($invoice->is_signed || $invoice->signed_by_id_fk || $invoice->reportActionStatus()['sent'] || $invoice->is_done,
+            422, 'الفاتورة مكتملة أو موقعة أو مرسلة.');
+        $targets = [];
+        foreach (InvoiceTestRel::where('invoice_id_fk', $invoice->id)->lockForUpdate()->get() as $rel) {
+            if ($rel->test_id_fk) {
+                if ($rel->test_id_fk == $test->id) $targets[] = [$rel, null, null, null];
+                continue;
+            }
+            foreach (['package_tests'=>'package_id_fk', 'test_group_tests'=>'test_group_id_fk'] as $field=>$fk) {
+                if (!$rel->$fk) continue;
+                $items = InvoiceTestItems::resolve($rel, $field);
+                foreach ($items as $i=>$item) {
+                    if (($item['test_id_fk'] ?? $item['id'] ?? null) == $test->id) {
+                        $targets[] = [$rel, $field, $i, $items];
                     }
                 }
             }
-            abort_unless(count($targets) === 1, 422, 'يجب أن يظهر التحليل المرتبط مرة واحدة في الفاتورة.');
-            [$rel, $field, $index, $items] = $targets[0];
-            $old = $field ? $items[$index] : $rel->toArray();
-            abort_if($rel->is_done || $rel->to_lab_id_fk || !empty($old['is_done']) || !empty($old['is_special_test'])
-                || ($old['result'] ?? '') !== '' || !empty($old['sub_tests'])
-                || (isset($old['unit']) && trim($old['unit']) !== $map->unit)
-                || (isset($old['result_type_id_fk']) && $old['result_type_id_fk'] != $test->result_type_id_fk),
-                422, 'التحليل مكتمل أو فيه نتيجة سابقة أو تختلف وحدته. لم يتم الاستبدال.');
-            if ($field) {
-                $items[$index]['result'] = $row['value'];
-                $items[$index]['is_done'] = false;
-                $rel->$field = $items;
-            } else {
-                $rel->result = $row['value'];
-            }
-            $rel->save();
-            $invoice->update(['result_doc'=>null, 'pdf_qr_code'=>null]);
-            $meta['applied_test'] = $test->only('id','name','unit');
-            $meta['applied_by'] = auth()->id();
-            $result->update(['invoice_id_fk'=>$invoice->id, 'matched_at'=>$result->matched_at ?? now(),
-                'applied_at'=>now(), 'status'=>'applied', 'instrument_metadata'=>$meta, 'error_message'=>null]);
-            return response()->json(['applied_count'=>1, 'total_results'=>1]);
-        });
+        }
+        abort_unless(count($targets) === 1, 422, 'يجب أن يظهر التحليل المرتبط مرة واحدة في الفاتورة.');
+        [$rel, $field, $index, $items] = $targets[0];
+        $old = $field ? $items[$index] : $rel->toArray();
+        abort_if($rel->is_done || $rel->to_lab_id_fk || !empty($old['is_done']) || !empty($old['is_special_test'])
+            || ($old['result'] ?? '') !== '' || !empty($old['sub_tests'])
+            || (!$automatic && isset($old['unit']) && trim($old['unit']) !== trim($row['unit']))
+            || (isset($old['result_type_id_fk']) && $old['result_type_id_fk'] != $test->result_type_id_fk),
+            422, 'التحليل مكتمل أو فيه نتيجة سابقة أو تختلف وحدته. لم يتم الاستبدال.');
+        $snapshot = $automatic ? $this->readingFields($row, $test) : [];
+        if ($field) {
+            $items[$index] = array_replace($items[$index], $snapshot);
+            $items[$index]['result'] = $row['value'];
+            $items[$index]['is_done'] = false;
+            $rel->$field = $items;
+        } else {
+            if ($automatic) $rel->fa50_reading = $snapshot + ['test_id'=>$test->id];
+            $rel->result = $row['value'];
+        }
+        $rel->save();
+        $invoice->update(['result_doc'=>null, 'pdf_qr_code'=>null]);
+        $meta['applied_test'] = $test->only('id','name','unit');
+        $meta['applied_by'] = $automatic ? null : auth()->id();
+        if ($automatic) {
+            $meta['applied_test']['unit'] = trim($row['unit']);
+            $meta['automatic_code'] = $row['test_code'];
+        }
+        $result->error_message = null;
+        $result->update(['invoice_id_fk'=>$invoice->id, 'matched_at'=>$result->matched_at ?? now(),
+            'applied_at'=>now(), 'status'=>'applied', 'instrument_metadata'=>$meta, 'error_message'=>null]);
+    }
+
+    private function readingFields(array $row, $test): array
+    {
+        $unit = trim($row['unit']);
+        $range = trim($row['reference_range']);
+        $sameUnit = trim((string) $test->unit) === $unit;
+        abort_if($unit === '' || (!$sameUnit && $range === ''), 422,
+            'راجع وحدة الجهاز والمدى المرجعي قبل اعتماد القراءة.');
+        $fields = ['unit'=>$unit];
+        if ($range !== '') {
+            $numeric = preg_match('/^([+-]?\d+(?:\.\d+)?)\s*[-–]\s*([+-]?\d+(?:\.\d+)?)$/uD', $range, $parts);
+            abort_if($numeric && (float)$parts[1] > (float)$parts[2], 422, 'راجع مدى الجهاز.');
+            $fields['test_reference_ranges'] = [[
+                'from'=>$numeric ? $parts[1] : null, 'to'=>$numeric ? $parts[2] : null,
+                'notes'=>$numeric ? null : $range, 'gender_id_fk'=>null, 'age_from'=>null, 'age_to'=>null,
+                'age_unit_id_fk'=>null, 'test_reference_options'=>null,
+            ]];
+        }
+        return $fields;
     }
 }

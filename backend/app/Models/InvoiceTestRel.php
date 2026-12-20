@@ -38,6 +38,7 @@ class InvoiceTestRel extends Model
     public $timestamps = true;
 
     protected $casts = [
+        'fa50_reading' => 'array',
         'package_tests' => 'json',
         'package_cultures' => 'json',
         'test_group_tests' => 'json',

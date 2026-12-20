@@ -61,7 +61,10 @@
 
                   <div>
                     <label class="block text-sm font-medium text-slate-700 mb-1.5">{{ t("interface_code") }}</label>
-                    <InputText class="w-full" type="text" v-model="record.interface_code" maxlength="255" />
+                    <InputText class="w-full" type="text" v-model.trim="record.interface_code" maxlength="255" />
+                    <small v-if="String(record.interface_code || '').startsWith('50')" class="block text-teal-700">
+                      FA50: أدخل كود الربط الظاهر في النتائج الواصلة مرة واحدة لنقل القراءات المطابقة إلى مسودة التقرير بوحدة الجهاز ومداه.
+                    </small>
                   </div>
 
                   <div>

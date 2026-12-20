@@ -1014,19 +1014,21 @@ class InvoiceController extends Controller
      */
     private function transformTest($rel, $referenceData)
     {
+        $reading = $rel->fa50_reading ?? [];
+        if (($reading['test_id'] ?? null) != $rel->test_id_fk) $reading = [];
         return [
 
             'test_id_fk' => $rel->test_id_fk,
             'name' => $rel->test?->name,
             'shortcut' => $rel->test?->shortcut,
             'report_name' => $rel->test?->report_name,
-            'unit' => $rel->test?->unit,
+            'unit' => $reading['unit'] ?? $rel->test?->unit,
             'show_unit' => $rel->test?->show_unit ?? true,
             'show_reference_range' => $rel->test?->show_reference_range ?? true,
             'to_lab_id_fk' => $rel->to_lab_id_fk,
             'to_lab' => $rel->toLab?->name,
             'selection_type_options' => $rel->test?->selection_type_options,
-            'test_reference_ranges' => $rel->test?->testReferenceRanges->map(fn ($range) => $this->transformTestReferenceRange($range)),
+            'test_reference_ranges' => $reading['test_reference_ranges'] ?? $rel->test?->testReferenceRanges->map(fn ($range) => $this->transformTestReferenceRange($range)),
             'sample_name' => $rel->test?->sample?->sample_name,
             'price' => $rel->price,
             'prices' => empty($rel->test?->price_list_rel) ? [] : $rel->test->price_list_rel->map(function ($price) {
