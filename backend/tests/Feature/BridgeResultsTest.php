@@ -56,6 +56,58 @@ class BridgeResultsTest extends TestCase
         $this->assertSame('2.5', (string)$rel->fresh()->result);
     }
 
+    private function textFrame(array $p, string $value, string $status = ''): array
+    {
+        $p['raw_message'] = explode('OBX|', $p['raw_message'])[0]
+            ."OBX|0|ST||TSH|{$value}|mIU/L|0.3-4.2|N|||{$status}||{$value}|0.1-100|||";
+        $p['parsed_results'][0]['value'] = $value;
+        $p['parsed_results'][0]['reference_range'] = '0.3-4.2';
+        return $p;
+    }
+
+    public function test_fa50_numeric_text_echo_only_fills_an_unapproved_draft(): void
+    {
+        [$device,$invoice,$test,$rel,$p] = $this->fa50Fixture();
+        $test->update(['interface_code'=>'507046886858959','unit'=>'Mlu/mL']);
+        $first = $this->textFrame($p, '1.98');
+        $this->postJson('/api/device/results',$first)->assertCreated()->assertJsonPath('applied',true);
+        $this->assertFalse((bool)$rel->fresh()->is_done);
+        $this->assertSame('mIU/L',$rel->fresh()->fa50_reading['unit']);
+        $this->assertSame('4.2',$rel->fresh()->fa50_reading['test_reference_ranges'][0]['to']);
+        $this->postJson('/api/device/results',$this->textFrame($p,'1.97'))->assertCreated()->assertJsonPath('applied',false);
+        $this->assertSame('1.98',(string)$rel->fresh()->result);
+    }
+
+    public function test_fa50_old_text_readings_require_selection_when_conflicting(): void
+    {
+        [$device,$invoice,$test,$rel,$p] = $this->fa50Fixture();
+        $first = $this->textFrame($p, '1.98');
+        $this->postJson('/api/device/results',$first)->assertCreated();
+        $id = $this->postJson('/api/device/results',$this->textFrame($p,'1.97'))->assertCreated()->json('id');
+        $old = DeviceResult::findOrFail($id);
+        $metadata = $old->instrument_metadata;
+        unset($metadata['review_required']);
+        $metadata['warnings'] = ['النتيجة غير رقمية أو غير نهائية. راجع الجهاز قبل الإدخال اليدوي.'];
+        $old->update(['instrument_metadata'=>$metadata]);
+        $test->update(['interface_code'=>'507046886858959','unit'=>'old']);
+        $this->postJson('/api/device/results',$first)->assertCreated()->assertJsonPath('applied',false);
+        $this->getJson('/api/device-results')->assertOk()->assertJsonFragment(['review_required'=>true]);
+        $this->postJson("/api/device-results/$id/apply",['mapped_test_id'=>$test->id])->assertOk();
+        $this->assertSame('1.97',(string)$rel->fresh()->result);
+        $this->assertFalse((bool)$rel->fresh()->is_done);
+    }
+
+    public function test_fa50_preliminary_or_non_numeric_text_stays_in_inbox(): void
+    {
+        [$device,$invoice,$test,$rel,$p] = $this->fa50Fixture();
+        $test->update(['interface_code'=>'507046886858959']);
+        foreach ([$this->textFrame($p,'1.98','P'), $this->textFrame($p,'Error')] as $payload) {
+            $id = $this->postJson('/api/device/results',$payload)->assertCreated()->assertJsonPath('applied',false)->json('id');
+            $this->postJson("/api/device-results/$id/apply",['mapped_test_id'=>$test->id])->assertUnprocessable();
+        }
+        $this->assertNull($rel->fresh()->result);
+    }
+
     private function fa50Fixture(): array
     {
         [$device,$invoice,$test,$rel] = $this->cbcFixture();
