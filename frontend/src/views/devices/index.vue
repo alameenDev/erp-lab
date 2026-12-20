@@ -127,7 +127,7 @@ const applyResult = async (result, replaceExisting = false) => {
      if (applyingResult.value !== null) return;
      if (isFa50(result)) {
           const item = result.parsed_results[0];
-          const confirmation = await showAlertWithConfirm('تأكيد نقل النتيجة إلى المسودة', 'نقل ' + item.test_name + ' (' + item.value + ' ' + item.unit +
+          const confirmation = await showAlertWithConfirm('تأكيد نقل النتيجة إلى المسودة', (result.review_required ? 'الجهاز لم يحدد حالة نهائية. راجع القراءة والعينة قبل النقل. ' : '') + 'نقل ' + item.test_name + ' (' + item.value + ' ' + item.unit +
                ') إلى مسودة ' + result.mapped_test.name + ' #' + result.mapped_test.id + ' للباركود ' + result.specimen_barcode + '؟');
           if (!confirmation.isConfirmed) return;
      }
@@ -357,6 +357,7 @@ const timeAgo = (dateStr) => {
                                         <template v-if="isFa50(result)">
                                              <bdi class="block font-semibold">{{ result.parsed_results[0].test_name }} · {{ result.parsed_results[0].value }} {{ result.parsed_results[0].unit }} {{ result.parsed_results[0].flags }}</bdi>
                                              <span class="block text-xs">{{ lang === 'ar' ? 'كود الربط' : 'Interface code' }}: <bdi class="select-all">{{ result.parsed_results[0].test_code }}</bdi></span>
+                                             <span v-if="result.review_required || result.instrument_metadata?.review_required" class="block text-xs text-amber-800">{{ lang === 'ar' ? 'حالة الجهاز غير محددة — للمراجعة فقط' : 'Unspecified status — review required' }}</span>
                                              <bdi v-if="result.mapped_test" class="block text-xs text-teal-800">{{ result.mapped_test.name }} #{{ result.mapped_test.id }}</bdi>
                                              <span v-else class="text-xs text-amber-800">{{ lang === 'ar' ? 'بانتظار ربط التحليل' : 'Test mapping needed' }}</span>
                                         </template>
@@ -366,7 +367,7 @@ const timeAgo = (dateStr) => {
                                    <td class="p-4 text-center text-xs text-slate-500"><time :datetime="result.created_at">{{ exactDate(result.created_at) }}</time><p>#{{ result.id }}</p></td>
                                    <td class="p-4 text-center"><div class="flex flex-wrap justify-center gap-2 min-w-[170px]">
                                         <button v-if="isFa50(result) && result.device && !result.device.deleted_at && havePermission('devices edit')" @click="mapping = { device: result.device, sourceKey: result.instrument_metadata.mapping_key }" class="px-3 py-1.5 text-xs text-teal-800 bg-teal-50 rounded-lg">{{ lang === 'ar' ? 'ربط التحاليل' : 'Test mapping' }}</button>
-                                        <button v-if="havePermission('medical reports update') && (!isFa50(result) || (result.mapped_test && !result.instrument_metadata.warnings?.length)) && (result.status === 'matched' || (result.delivery_id && result.status === 'pending')) && !result.device?.deleted_at" :disabled="applyingResult !== null" @click="applyResult(result)" class="px-3 py-1.5 text-xs font-medium text-white bg-green-600 rounded-lg disabled:opacity-50">{{ t('apply_results') }}</button>
+                                        <button v-if="havePermission('medical reports update') && (!isFa50(result) || (result.mapped_test && (result.review_required || !result.instrument_metadata.warnings?.length))) && (result.status === 'matched' || (result.delivery_id && result.status === 'pending')) && !result.device?.deleted_at" :disabled="applyingResult !== null" @click="applyResult(result)" class="px-3 py-1.5 text-xs font-medium text-white bg-green-600 rounded-lg disabled:opacity-50">{{ t('apply_results') }}</button>
                                         <button v-if="result.delivery_id && !isFa50(result) && havePermission('medical reports update') && !result.device?.deleted_at" :disabled="applyingResult !== null" @click="applyResult(result, true)" class="rounded-lg border border-amber-400 px-3 py-1.5 text-xs font-semibold text-amber-800 disabled:opacity-50">استبدال نتيجة CBC بهذا الإرسال</button>
                                         <button @click="detailResult = result" class="px-3 py-1.5 text-xs text-blue-700 border rounded-lg">{{ t('device_result_details') }}</button>
                                    </div></td>

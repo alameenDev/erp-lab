@@ -62,7 +62,7 @@ final class GenruiFa50
             $row = $values + ['test_code'=>Mapping::code($name), 'test_name'=>$name, 'result_status'=>$p[11] ?? ''];
             $sample = ['sample_id'=>$order[3], 'sample_number'=>$order[5], 'test_time'=>$order[7],
                 'sample_type'=>$order[15], 'measurement_range'=>$p[14] ?? ''];
-            $matches[] = [$row, $sample, $key, $p[2]];
+            $matches[] = [$row, $sample, $key, $p[2], $p[13] ?? null];
         }
         abort_unless(count($matches) === 1, 422, 'The selected FA50 reading must match exactly one observation.');
         return $matches[0];
@@ -73,6 +73,36 @@ final class GenruiFa50
         $found = Invoice::whereIn('lab_id_fk', app(AccountAccess::class)->tenantUserIds($device->lab))
             ->where('barcode', $barcode)->limit(2)->lockForUpdate()->get();
         return $found->count() === 1 && (string) $found[0]->barcode === $barcode ? $found[0] : null;
+    }
+
+    private static function numeric(array $row): bool
+    {
+        return (bool) preg_match('/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/D', $row['value']);
+    }
+
+    // Observed FA50 text profile: OBX-13 echoes OBX-5. An empty OBX-11 is NOT final.
+    private static function reviewable(string $type, array $row, ?string $repeat): bool
+    {
+        return $type === 'ST' && $row['result_status'] === '' && self::numeric($row)
+            && $repeat === $row['value'] && trim($row['unit']) !== ''
+            && in_array($row['flags'], ['N','H','L'], true);
+    }
+
+    private static function eligibleForReview(DeviceResult $result): bool
+    {
+        $meta = $result->instrument_metadata;
+        $warnings = $meta['warnings'] ?? [];
+        if (!in_array($result->status, ['matched','pending'], true)
+            || ($result->parsed_results[0]['result_status'] ?? null) !== ''
+            || ($warnings !== [] && $warnings !== ['النتيجة غير رقمية أو غير نهائية. راجع الجهاز قبل الإدخال اليدوي.'])
+            || !hash_equals((string)$result->delivery_hash, hash('sha256', (string)$result->raw_message))) return false;
+        try {
+            [$row, $sample, $key, $type, $repeat] = (new self)->parse($result->raw_message, $result->parsed_results[0]);
+            return self::reviewable($type, $row, $repeat) && $key === $meta['mapping_key']
+                && $row['test_code'] === $result->parsed_results[0]['test_code'];
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            return false;
+        }
     }
 
     public function receive(LabDevice $source, Request $request)
@@ -88,11 +118,12 @@ final class GenruiFa50
             'parsed_results.0.flags'=>'nullable|string|max:20', 'parsed_results.0.reference_range'=>'nullable|string|max:255',
         ]);
         abort_if(isset($data['device_id']) && (int) $data['device_id'] !== $source->id, 409, 'FA50 device mismatch.');
-        [$row, $sample, $key, $type] = $this->parse($data['raw_message'], $data['parsed_results'][0]);
+        [$row, $sample, $key, $type, $repeat] = $this->parse($data['raw_message'], $data['parsed_results'][0]);
+        $review = self::reviewable($type, $row, $repeat);
         $barcode = $data['specimen_barcode'];
         // Resends change MSH time and control ID. Never let a retry reassign a reading.
         $delivery = hash('sha256', json_encode([self::ADAPTER, $sample, $key, $row, $type], JSON_THROW_ON_ERROR));
-        return DB::transaction(function () use ($source, $data, $row, $sample, $key, $barcode, $delivery, $type) {
+        return DB::transaction(function () use ($source, $data, $row, $sample, $key, $barcode, $delivery, $type, $review) {
             $device = LabDevice::lockForUpdate()->findOrFail($source->id);
             self::authorizeDevice($device);
             abort_unless(hash_equals($device->api_token, $source->api_token), 401);
@@ -106,17 +137,23 @@ final class GenruiFa50
                     ['source_name'=>$row['test_name'], 'unit'=>trim($row['unit']), 'last_seen_at'=>now()]);
                 $invoice = $this->invoice($device, $barcode);
                 $warnings = [];
-                if ($type !== 'NM' || $row['result_status'] !== 'F' || !preg_match('/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/D', $row['value'])) {
+                if (!$review && ($type !== 'NM' || $row['result_status'] !== 'F' || !self::numeric($row))) {
                     $warnings[] = 'النتيجة غير رقمية أو غير نهائية. راجع الجهاز قبل الإدخال اليدوي.';
                 }
                 $result = $device->deviceResults()->create([
                     'delivery_id'=>$delivery, 'delivery_hash'=>hash('sha256', $data['raw_message']),
                     'specimen_barcode'=>$barcode, 'raw_message'=>$data['raw_message'], 'parsed_results'=>[$row],
                     'instrument_metadata'=>['adapter'=>self::ADAPTER, 'mapping_key'=>$key, 'orders'=>[$sample],
-                        'warnings'=>$warnings, 'barcode_source'=>'operator'],
+                        'review_required'=>$review, 'warnings'=>$warnings, 'barcode_source'=>'operator'],
                     'invoice_id_fk'=>$invoice?->id, 'status'=>$invoice ? 'matched' : 'pending',
                     'matched_at'=>$invoice ? now() : null, 'error_message'=>$warnings[0] ?? null,
                 ]);
+            }
+            if ($review && $duplicate && self::eligibleForReview($result)) {
+                $meta = $result->instrument_metadata;
+                $meta['warnings'] = [];
+                $meta['review_required'] = true;
+                $result->update(['instrument_metadata'=>$meta, 'error_message'=>null]);
             }
             // Retry a previously unmatched delivery after the lab adds the code.
             if (in_array($result->status, ['matched','pending'], true)
@@ -130,6 +167,12 @@ final class GenruiFa50
                         $legacy = Mapping::where('device_id',$device->id)->where('source_key',$key)
                             ->lockForUpdate()->value('test_id');
                         abort_if($legacy && (int)$legacy !== $test->id, 422, 'ربط الجهاز القديم يشير إلى تحليل مختلف.');
+                        if ($review) {
+                            $peers = $device->deviceResults()->where('specimen_barcode', $barcode)
+                                ->where('id', '<>', $result->id)->whereIn('status', ['matched','pending','applied'])
+                                ->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(parsed_results, '$[0].test_code')) = ?", [$row['test_code']])->exists();
+                            abort_if($peers, 422, 'توجد قراءة أخرى لهذا التحليل. راجع القراءات واختر الصحيحة من صندوق النتائج.');
+                        }
                         $this->writeDraft($device, $result, $test, true);
                     } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
                         if ($e->getStatusCode() !== 422) throw $e;
@@ -157,9 +200,23 @@ final class GenruiFa50
         $devices = LabDevice::whereIn('id', $rows->pluck('device_id_fk'))->where('lab_id_fk', $owner)->where('connection_config->bridge_adapter', self::ADAPTER)->get()->keyBy('id');
         $tests = $devices->isNotEmpty() ? Mapping::catalog($devices->first())
             ->whereIn('id', $maps->pluck('test_id'))->get(['id','name','unit'])->keyBy('id') : collect();
+        $codes = $devices->isNotEmpty() ? Mapping::catalog($devices->first())
+            ->whereIn('interface_code', $rows->pluck('parsed_results.0.test_code')->filter())
+            ->get(['id','name','unit','interface_code'])->groupBy('interface_code') : collect();
         foreach ($rows as $row) {
             $map = $maps->get($row->device_id_fk.':'.$row->instrument_metadata['mapping_key']);
             $test = $map && $devices->has($row->device_id_fk) ? $tests->get($map->test_id) : null;
+            if ($devices->has($row->device_id_fk) && self::eligibleForReview($row)) {
+                $matches = $codes->get($row->parsed_results[0]['test_code'], collect());
+                $target = $matches->count() === 1 ? $matches->first() : null;
+                $row->review_required = true;
+                $row->mapped_test = $target && (!$map?->test_id || $map->test_id === $target->id)
+                    ? $target->only('id','name','unit') : null;
+                $row->error_message = $row->mapped_test
+                    ? (!empty($row->instrument_metadata['warnings']) ? null : $row->error_message)
+                    : 'تحقق من كود الربط في إعدادات التحليل وعدم تعارضه مع ربط الجهاز.';
+                continue;
+            }
             $row->mapped_test = $row->instrument_metadata['applied_test'] ??
                 ($test && trim((string) $test->unit) === $map->unit ? $test->only('id','name','unit') : null);
         }
@@ -173,7 +230,21 @@ final class GenruiFa50
             self::authorizeDevice($device);
             $result = $device->deviceResults()->lockForUpdate()->findOrFail($source->id);
             $meta = $result->instrument_metadata;
-            abort_if(!in_array($result->status, ['pending','matched'], true) || !empty($meta['warnings']),
+            if (self::eligibleForReview($result)) {
+                $code = $result->parsed_results[0]['test_code'];
+                $targets = Mapping::catalog($device)->where('interface_code',$code)->lockForUpdate()->limit(2)->get();
+                $legacy = Mapping::where('device_id',$device->id)->where('source_key',$meta['mapping_key'])
+                    ->lockForUpdate()->value('test_id');
+                abort_if($targets->count() !== 1 || $targets->first()->id !== (int)$data['mapped_test_id']
+                    || ($legacy && (int)$legacy !== $targets->first()->id), 409, 'راجع كود ربط التحليل.');
+                $meta['review_required'] = true;
+                $meta['warnings'] = [];
+                $result->instrument_metadata = $meta;
+                $this->writeDraft($device, $result, $targets->first(), true, auth()->id());
+                return response()->json(['applied_count'=>1, 'total_results'=>1]);
+            }
+            abort_if(!in_array($result->status, ['pending','matched'], true) || !empty($meta['warnings'])
+                || !empty($meta['review_required']),
                 422, 'النتيجة مطبّقة أو تحتاج إلى مراجعة يدوية.');
             $row = $result->parsed_results[0];
             $map = Mapping::where('device_id', $device->id)->where('source_key', $meta['mapping_key'])->lockForUpdate()->first();
@@ -187,7 +258,7 @@ final class GenruiFa50
         });
     }
 
-    private function writeDraft($device, $result, $test, bool $automatic): void
+    private function writeDraft($device, $result, $test, bool $automatic, ?int $operator = null): void
     {
         $meta = $result->instrument_metadata;
         $row = $result->parsed_results[0];
@@ -233,7 +304,7 @@ final class GenruiFa50
         $rel->save();
         $invoice->update(['result_doc'=>null, 'pdf_qr_code'=>null]);
         $meta['applied_test'] = $test->only('id','name','unit');
-        $meta['applied_by'] = $automatic ? null : auth()->id();
+        $meta['applied_by'] = $automatic ? $operator : auth()->id();
         if ($automatic) {
             $meta['applied_test']['unit'] = trim($row['unit']);
             $meta['automatic_code'] = $row['test_code'];
