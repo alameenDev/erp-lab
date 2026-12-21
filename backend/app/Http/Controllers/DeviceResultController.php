@@ -7,6 +7,7 @@ use App\Models\Invoice;
 use App\Models\InvoiceTestRel;
 use App\Models\LabDevice;
 use App\Services\GenruiFa50;
+use App\Services\BiolineBc230;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -29,6 +30,7 @@ class DeviceResultController extends Controller
             return response()->json(['message' => 'Invalid device token'], 401);
         }
 
+        abort_if($device->bridgeSettings()['adapter'] === BiolineBc230::ADAPTER, 409, 'Use the BC230 batch endpoint.');
         if ($device->bridgeSettings()['adapter'] === GenruiFa50::ADAPTER) {
             return app(GenruiFa50::class)->receive($device, $request);
         }
@@ -194,6 +196,7 @@ class DeviceResultController extends Controller
         $results = $query->orderByDesc('created_at')->orderByDesc('id')->paginate($filters['per_page'] ?? 25);
 
         GenruiFa50::present($results->items());
+        BiolineBc230::present($results->items());
         return response()->json([
             'data' => $results->items(),
             'pagination' => [
@@ -228,6 +231,9 @@ class DeviceResultController extends Controller
             }
         }
 
+        if (($result->instrument_metadata['adapter'] ?? '') === BiolineBc230::ADAPTER) {
+            return app(BiolineBc230::class)->apply($result, $request);
+        }
         if (($result->instrument_metadata['adapter'] ?? '') === GenruiFa50::ADAPTER) {
             return app(GenruiFa50::class)->apply($result, $request);
         }
@@ -355,6 +361,7 @@ class DeviceResultController extends Controller
             return response()->json(['message' => 'Result not found'], 404);
         }
 
+        abort_if(($result->instrument_metadata['adapter'] ?? '') === BiolineBc230::ADAPTER, 422, 'BC230 invoice is locked.');
         abort_if(($result->instrument_metadata['adapter'] ?? '') === GenruiFa50::ADAPTER, 422, 'FA50 requires an exact invoice barcode.');
         // Only allow matching for pending or failed results
         if (! in_array($result->status, ['pending', 'failed'])) {

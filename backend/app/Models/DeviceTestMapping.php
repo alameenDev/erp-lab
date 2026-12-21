@@ -6,7 +6,7 @@ use App\Services\AccountAccess;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
-/** An observed FA50 assay is independent of both the local shortcut and the invoice barcode. */
+/** An observed analyzer assay is independent of both the local shortcut and the invoice barcode. */
 class DeviceTestMapping extends Model
 {
     protected $fillable = ['device_id', 'source_key', 'source_name', 'unit', 'test_id', 'last_seen_at'];
@@ -14,6 +14,13 @@ class DeviceTestMapping extends Model
 
     private const PRESETS = ['FSH'=>'mIU/mL', 'PRL'=>'ng/mL', 'TSH'=>'mIU/L',
         'β-HCG'=>'IU/L', '25-OH Vit-D'=>'ng/mL', 'HbA1c'=>'%'];
+
+    // Preserve SI prefixes. Only the litre symbol in these two observed spellings is interchangeable.
+    public static function bcUnit(string $unit): string
+    {
+        $unit = trim($unit);
+        return ['mg/dl'=>'mg/dL', 'g/dl'=>'g/dL'][$unit] ?? $unit;
+    }
 
     public static function catalog(LabDevice $device): Builder
     {
@@ -45,7 +52,9 @@ class DeviceTestMapping extends Model
     public static function sources(LabDevice $device)
     {
         $rows = self::where('device_id', $device->id)->orderByDesc('last_seen_at')->get()->keyBy('source_key');
-        foreach (self::PRESETS as $name => $unit) {
+        $bc = $device->bridgeSettings()['adapter'] === \App\Services\BiolineBc230::ADAPTER;
+        $presets = $bc ? \App\Services\BiolineBc230::PRESETS : self::PRESETS;
+        foreach ($presets as $name => $unit) {
             $key = self::keyFor($name, $unit);
             if (!isset($rows[$key])) {
                 $rows[$key] = new self(['device_id'=>$device->id, 'source_key'=>$key,

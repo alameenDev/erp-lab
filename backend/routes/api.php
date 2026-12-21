@@ -138,6 +138,14 @@ Route::post('device/bridge/results', [\App\Http\Controllers\BridgeResultControll
     ->middleware(['throttle:60,1', \App\Http\Middleware\AuditActivity::class]);
 
 // Dedicated Madina FA50: minimal patient worklist and all-or-nothing batch to a verified invoice.
+Route::prefix('device/bc230')->controller(\App\Http\Controllers\Bc230Controller::class)->group(function () {
+    Route::post('sync', 'sync')->middleware('throttle:60,1,bc230-sync');
+    Route::post('orders', 'orders')->middleware('throttle:60,1,bc230-orders');
+    Route::post('preview', 'preview')->middleware('throttle:60,1,bc230-preview');
+    Route::post('batch', 'batch')->middleware(['throttle:20,1,bc230-batch', \App\Http\Middleware\AuditActivity::class]);
+    Route::post('receipt', 'receipt')->middleware('throttle:60,1,bc230-receipt');
+});
+
 Route::post('device/fa50/worklist', [\App\Http\Controllers\Fa50WorklistController::class, 'worklist'])
     ->middleware('throttle:60,1,fa50-worklist');
 Route::post('device/fa50/batch', [\App\Http\Controllers\Fa50WorklistController::class, 'batch'])

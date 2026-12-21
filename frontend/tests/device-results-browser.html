@@ -52,7 +52,7 @@ $http.defaults.adapter = async config => {
   if (config.url === '/devices') data = [{id: 1, name: 'DxH 500', status: 'online', pending_results_count: 8}, {id: 2, name: 'BM850', status: 'online', pending_results_count: 8}];
   else if (config.url === '/devices/options') {
     data = {can_select_lab:true, labs:[{id:42, name:'مركز المدينه الطبي الحديث'}, {id:43,name:'Other'}],
-      profiles:[{id:'dxh500',name:'DxH 500',port:5001}, {id:'genrui_fa50',name:'Genrui FA50 · Madina',port:8080,lab_id:42}]};
+      profiles:[{id:'bioline_bc230',name:'Bioline BC 230 Plus'}, {id:'dxh500',name:'DxH 500',port:5001}, {id:'genrui_fa50',name:'Genrui FA50 · Madina',port:8080,lab_id:42}]};
   } else if (config.url === '/devices/3/test-mappings') {
     if (config.method === 'put') {
       flags.mapped = JSON.parse(config.data).test_id;

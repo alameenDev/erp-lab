@@ -55,7 +55,12 @@ const resultStatusLabel = (status) => t('device_result_' + status);
 const exactDate = (date) => date ? new Date(date).toLocaleString(lang.value === 'ar' ? 'ar-IQ' : 'en-GB') : '—';
 const detailResult = ref(null);
 const mapping = ref(null);
-const isFa50 = result => result.instrument_metadata?.adapter === 'genrui_fa50';
+const mappedDevice = device => ['genrui_fa50','bioline_bc230'].includes(device.bridge_settings?.adapter);
+const isMappedAnalyzer = result => ['genrui_fa50','bioline_bc230'].includes(result.instrument_metadata?.adapter);
+const openMappingLink = () => {
+     const device = devices.value.find(d => d.id === Number(route.query.map_device));
+     if (device && mappedDevice(device) && havePermission('devices edit')) mapping.value = {device};
+};
 const afterMapping = () => {
      if (activeTab.value === 'results') GetDeviceResults();
 };
@@ -66,6 +71,7 @@ onMounted(async () => {
      startPolling(30000, () => activeTab.value === 'results');
      try {
           await GetDevices();
+          openMappingLink();
      } catch (error) {
           toast.error(t('error'));
      } finally {
@@ -125,7 +131,7 @@ const regenerateToken = (device) => {
 const applyingResult = ref(null);
 const applyResult = async (result, replaceExisting = false) => {
      if (applyingResult.value !== null) return;
-     if (isFa50(result)) {
+     if (isMappedAnalyzer(result)) {
           const item = result.parsed_results[0];
           const confirmation = await showAlertWithConfirm('تأكيد نقل النتيجة إلى المسودة', (result.review_required ? 'الجهاز لم يحدد حالة نهائية. راجع القراءة والعينة قبل النقل. ' : '') + 'نقل ' + item.test_name + ' (' + item.value + ' ' + item.unit +
                ') إلى مسودة ' + result.mapped_test.name + ' #' + result.mapped_test.id + ' للباركود ' + result.specimen_barcode + '؟');
@@ -268,9 +274,9 @@ const timeAgo = (dateStr) => {
                               <td class="px-5 py-4">
                                    <p class="text-sm font-semibold text-slate-800">{{ device.name }}</p>
                                    <p class="text-xs text-slate-500 mt-0.5">{{ device.lab || '-' }}</p>
-                                   <p class="text-xs text-slate-400 mt-0.5" dir="ltr">{{ device.bridge_settings?.adapter === 'genrui_fa50' ? 'Genrui FA50 · HL7 / MLLP · Inbox' : device.bridge_settings?.adapter === 'madina_dh3x' ? 'Dymind DH3x · HL7 / MLLP · OBR-3 · WBC / RBC / PLT' : device.bridge_settings?.adapter === 'horiba_es60' ? 'HORIBA ABX Micros ES60 · ASTM / TCP' : device.bridge_settings?.adapter === 'bm850' ? 'Boule BM850 · HL7 / MLLP · OBR-4' : device.bridge_settings?.adapter === 'np21h' ? 'Nipigon NP-21H · HL7 / MLLP' : 'Beckman Coulter DxH 500 · ASTM' }}</p>
-                                   <button v-if="device.bridge_settings?.adapter === 'genrui_fa50' && havePermission('devices edit')" @click="mapping = {device}" class="mt-2 px-3 py-1.5 bg-teal-50 text-teal-800 rounded-lg text-sm font-semibold">{{ lang === 'ar' ? 'ربط التحاليل' : 'Test mapping' }}</button>
-                                   <p v-else-if="device.bridge_settings?.adapter !== 'genrui_fa50'" class="text-xs text-slate-400 mt-0.5" dir="ltr">CBC: {{ device.bridge_settings?.cbc_interface_code || '12345678' }} · {{ device.bridge_settings?.automatic_invoice_apply === false ? 'Inbox only' : 'Invoice draft' }}</p>
+                                   <p class="text-xs text-slate-400 mt-0.5" dir="ltr">{{ device.bridge_settings?.adapter === 'bioline_bc230' ? 'Bioline BC 230 Plus · USB / COM · 115200' : device.bridge_settings?.adapter === 'genrui_fa50' ? 'Genrui FA50 · HL7 / MLLP · Inbox' : device.bridge_settings?.adapter === 'madina_dh3x' ? 'Dymind DH3x · HL7 / MLLP · OBR-3 · WBC / RBC / PLT' : device.bridge_settings?.adapter === 'horiba_es60' ? 'HORIBA ABX Micros ES60 · ASTM / TCP' : device.bridge_settings?.adapter === 'bm850' ? 'Boule BM850 · HL7 / MLLP · OBR-4' : device.bridge_settings?.adapter === 'np21h' ? 'Nipigon NP-21H · HL7 / MLLP' : 'Beckman Coulter DxH 500 · ASTM' }}</p>
+                                   <button v-if="mappedDevice(device) && havePermission('devices edit')" @click="mapping = {device}" class="mt-2 px-3 py-1.5 bg-teal-50 text-teal-800 rounded-lg text-sm font-semibold">{{ lang === 'ar' ? 'ربط التحاليل' : 'Test mapping' }}</button>
+                                   <p v-else-if="!mappedDevice(device)" class="text-xs text-slate-400 mt-0.5" dir="ltr">CBC: {{ device.bridge_settings?.cbc_interface_code || '12345678' }} · {{ device.bridge_settings?.automatic_invoice_apply === false ? 'Inbox only' : 'Invoice draft' }}</p>
                               </td>
                               <td class="px-5 py-4 text-sm text-slate-600 capitalize">{{ device.device_type || '-' }}</td>
                               <td class="px-5 py-4 text-center">
@@ -354,7 +360,7 @@ const timeAgo = (dateStr) => {
                                    <td class="p-4"><bdi class="font-mono font-semibold select-all text-slate-800">{{ result.specimen_barcode }}</bdi></td>
                                    <td class="p-4 text-slate-600">{{ result.device?.name || '—' }} <span v-if="result.device?.deleted_at" class="text-xs">({{ t('device_archived') }})</span></td>
                                    <td class="p-4 text-center">
-                                        <template v-if="isFa50(result)">
+                                        <template v-if="isMappedAnalyzer(result)">
                                              <bdi class="block font-semibold">{{ result.parsed_results[0].test_name }} · {{ result.parsed_results[0].value }} {{ result.parsed_results[0].unit }} {{ result.parsed_results[0].flags }}</bdi>
                                              <span class="block text-xs">{{ lang === 'ar' ? 'كود الربط' : 'Interface code' }}: <bdi class="select-all">{{ result.parsed_results[0].test_code }}</bdi></span>
                                              <span v-if="result.review_required || result.instrument_metadata?.review_required" class="block text-xs text-amber-800">{{ lang === 'ar' ? 'حالة الجهاز غير محددة — للمراجعة فقط' : 'Unspecified status — review required' }}</span>
@@ -366,9 +372,9 @@ const timeAgo = (dateStr) => {
                                    <td class="p-4 text-center"><span :class="['inline-block px-2.5 py-1 text-xs font-medium rounded-full', resultStatusBadge(result.status)]">{{ resultStatusLabel(result.status) }}</span><p v-if="result.error_message" class="mt-2 max-w-sm text-xs text-amber-800 break-words">{{ result.error_message }}</p></td>
                                    <td class="p-4 text-center text-xs text-slate-500"><time :datetime="result.created_at">{{ exactDate(result.created_at) }}</time><p>#{{ result.id }}</p></td>
                                    <td class="p-4 text-center"><div class="flex flex-wrap justify-center gap-2 min-w-[170px]">
-                                        <button v-if="isFa50(result) && result.device && !result.device.deleted_at && havePermission('devices edit')" @click="mapping = { device: result.device, sourceKey: result.instrument_metadata.mapping_key }" class="px-3 py-1.5 text-xs text-teal-800 bg-teal-50 rounded-lg">{{ lang === 'ar' ? 'ربط التحاليل' : 'Test mapping' }}</button>
-                                        <button v-if="havePermission('medical reports update') && (!isFa50(result) || (result.mapped_test && (result.review_required || !result.instrument_metadata.warnings?.length))) && (result.status === 'matched' || (result.delivery_id && result.status === 'pending')) && !result.device?.deleted_at" :disabled="applyingResult !== null" @click="applyResult(result)" class="px-3 py-1.5 text-xs font-medium text-white bg-green-600 rounded-lg disabled:opacity-50">{{ t('apply_results') }}</button>
-                                        <button v-if="result.delivery_id && !isFa50(result) && havePermission('medical reports update') && !result.device?.deleted_at" :disabled="applyingResult !== null" @click="applyResult(result, true)" class="rounded-lg border border-amber-400 px-3 py-1.5 text-xs font-semibold text-amber-800 disabled:opacity-50">استبدال نتيجة CBC بهذا الإرسال</button>
+                                        <button v-if="isMappedAnalyzer(result) && result.device && !result.device.deleted_at && havePermission('devices edit')" @click="mapping = { device: result.device, sourceKey: result.instrument_metadata.mapping_key }" class="px-3 py-1.5 text-xs text-teal-800 bg-teal-50 rounded-lg">{{ lang === 'ar' ? 'ربط التحاليل' : 'Test mapping' }}</button>
+                                        <button v-if="havePermission('medical reports update') && (!isMappedAnalyzer(result) || (result.mapped_test && (result.review_required || !result.instrument_metadata.warnings?.length))) && (result.status === 'matched' || (result.delivery_id && result.status === 'pending')) && !result.device?.deleted_at" :disabled="applyingResult !== null" @click="applyResult(result)" class="px-3 py-1.5 text-xs font-medium text-white bg-green-600 rounded-lg disabled:opacity-50">{{ t('apply_results') }}</button>
+                                        <button v-if="result.delivery_id && !isMappedAnalyzer(result) && havePermission('medical reports update') && !result.device?.deleted_at" :disabled="applyingResult !== null" @click="applyResult(result, true)" class="rounded-lg border border-amber-400 px-3 py-1.5 text-xs font-semibold text-amber-800 disabled:opacity-50">استبدال نتيجة CBC بهذا الإرسال</button>
                                         <button @click="detailResult = result" class="px-3 py-1.5 text-xs text-blue-700 border rounded-lg">{{ t('device_result_details') }}</button>
                                    </div></td>
                               </tr>
@@ -395,7 +401,13 @@ const timeAgo = (dateStr) => {
                          <div v-if="detailResult.invoice?.patient?.age != null"><dt class="text-slate-500">{{ t('age') }}</dt><dd>{{ detailResult.invoice.patient.age }} {{ detailResult.invoice.patient.age_unit?.unit_name }}</dd></div>
                     </dl>
                          <p v-if="detailResult.error_message" class="bg-amber-50 p-3 rounded-lg mb-3">{{ detailResult.error_message }}</p>
-                         <p v-if="detailResult.delivery_id && !isFa50(detailResult)" class="bg-blue-50 p-3 rounded-lg mb-3">تُنقل نتائج CBC إلى الفاتورة المطابقة للباركود عندما يكون كود ربط التحليل 12345678. النقل لا يعتمد التقرير. يمكنك اختيار استبدال نتيجة CBC بهذا الإرسال من القائمة؛ راجع القيم ووقت الاستلام قبل التأكيد. التقارير الموقعة أو المرسلة تحتاج إعادة فتحها وفق إجراءات المختبر أولاً. الفحوصات التي تبدأ بـ @ تبقى هنا لأنها بحثية فقط.</p>
+                         <p v-if="detailResult.instrument_metadata?.adapter === 'bioline_bc230'" class="bg-teal-50 p-3 rounded-lg mb-3">
+                              BC 230 Plus · PID: <bdi>{{ detailResult.instrument_metadata.orders[0].pid || '—' }}</bdi>
+                              · {{ detailResult.instrument_metadata.orders[0].source === 'manual' ? 'باركود يدوي' : 'باركود الجهاز' }}
+                              · {{ detailResult.instrument_metadata.orders[0].date }}
+                              · {{ detailResult.instrument_metadata.orders[0].reason }}
+                         </p>
+                         <p v-if="detailResult.delivery_id && !isMappedAnalyzer(detailResult)" class="bg-blue-50 p-3 rounded-lg mb-3">تُنقل نتائج CBC إلى الفاتورة المطابقة للباركود عندما يكون كود ربط التحليل 12345678. النقل لا يعتمد التقرير. يمكنك اختيار استبدال نتيجة CBC بهذا الإرسال من القائمة؛ راجع القيم ووقت الاستلام قبل التأكيد. التقارير الموقعة أو المرسلة تحتاج إعادة فتحها وفق إجراءات المختبر أولاً. الفحوصات التي تبدأ بـ @ تبقى هنا لأنها بحثية فقط.</p>
                          <p class="mb-3">حالة المطابقة: {{ detailResult.invoice ? 'مرتبطة بالفاتورة #' + detailResult.invoice.id : 'لا توجد فاتورة مطابقة؛ راجع باركود العينة' }}</p>
                          <div v-for="(warning, index) in detailResult.instrument_metadata?.warnings || []" :key="'w'+index" class="bg-amber-50 text-amber-900 rounded-lg p-3 mb-2">{{ warning }}</div>
                          <div v-for="(comment, index) in detailResult.instrument_metadata?.comments || []" :key="'c'+index" class="border rounded-lg p-3 mb-2">{{ comment.code || 'العينة' }}: {{ comment.text }}</div>
