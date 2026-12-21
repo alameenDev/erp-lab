@@ -150,17 +150,17 @@ const openthermalRecord = (data) => {
               <div class="text-sm text-slate-500 space-y-2"><p>تاريخ التسجيل: {{ dateTimeFormat(printRecord?.registration_date) }}</p><p>موعد النتائج: {{ printRecord?.result_date ? dateTimeFormat(printRecord.result_date) : 'غير محدد' }}</p><p v-if="printRecord?.referral?.name">الطبيب المحيل: {{ printRecord.referral.name }}</p></div>
             </section>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div class="rounded-xl border border-slate-200 bg-white p-4"><p class="text-sm text-slate-500">إجمالي الفاتورة</p><p class="text-2xl font-bold mt-2 text-slate-900">{{ money(printRecord?.total) }} <small class="text-xs">د.ع</small></p></div>
-              <div class="rounded-xl border border-teal-100 bg-teal-50 p-4"><p class="text-sm text-teal-700">المبلغ المدفوع</p><p class="text-2xl font-bold mt-2 text-teal-800">{{ money(printRecord?.paid) }} <small class="text-xs">د.ع</small></p></div>
-              <div class="rounded-xl border border-amber-100 bg-amber-50 p-4"><p class="text-sm text-amber-800">المبلغ المتبقي</p><p class="text-2xl font-bold mt-2 text-amber-900">{{ money(due) }} <small class="text-xs">د.ع</small></p></div>
+              <div class="rounded-xl border border-slate-200 bg-white p-4"><p class="text-sm text-slate-500">إجمالي الفاتورة</p><p class="text-2xl font-bold mt-2 text-slate-900">{{ money(printRecord?.total) }} <small class="text-xs">{{ labSettingsStore.settings.currency_code }}</small></p></div>
+              <div class="rounded-xl border border-teal-100 bg-teal-50 p-4"><p class="text-sm text-teal-700">المبلغ المدفوع</p><p class="text-2xl font-bold mt-2 text-teal-800">{{ money(printRecord?.paid) }} <small class="text-xs">{{ labSettingsStore.settings.currency_code }}</small></p></div>
+              <div class="rounded-xl border border-amber-100 bg-amber-50 p-4"><p class="text-sm text-amber-800">المبلغ المتبقي</p><p class="text-2xl font-bold mt-2 text-amber-900">{{ money(due) }} <small class="text-xs">{{ labSettingsStore.settings.currency_code }}</small></p></div>
             </div>
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
               <section class="lg:col-span-2 bg-white border border-slate-200 rounded-2xl overflow-hidden">
                 <h3 class="font-bold text-slate-800 border-b border-slate-100 p-4">الفحوصات المطلوبة <span class="text-xs text-slate-500 font-normal">({{ invoiceItems.length }} بند)</span></h3>
-                <div v-for="(item, index) in invoiceItems" :key="index" class="p-4 border-b border-slate-100 last:border-0 flex justify-between gap-3"><div><p class="font-semibold text-slate-800">{{ item.label }}</p><p class="text-xs text-slate-500 mt-1">{{ item.kind }}<span v-if="item.sample_name"> · {{ item.sample_name }}</span></p><p v-if="item.children?.length" class="text-xs text-slate-500 mt-2">{{ item.children.map(x => x.report_name || x.name).join('، ') }}</p></div><span class="text-sm font-semibold text-slate-700 whitespace-nowrap">{{ money(item.price) }} د.ع</span></div>
+                <div v-for="(item, index) in invoiceItems" :key="index" class="p-4 border-b border-slate-100 last:border-0 flex justify-between gap-3"><div><p class="font-semibold text-slate-800">{{ item.label }}</p><p class="text-xs text-slate-500 mt-1">{{ item.kind }}<span v-if="item.sample_name"> · {{ item.sample_name }}</span></p><p v-if="item.children?.length" class="text-xs text-slate-500 mt-2">{{ item.children.map(x => x.report_name || x.name).join('، ') }}</p></div><span class="text-sm font-semibold text-slate-700 whitespace-nowrap">{{ money(item.price) }} {{ labSettingsStore.settings.currency_code }}</span></div>
                 <p v-if="!invoiceItems.length" class="p-5 text-sm text-slate-500">لا توجد فحوصات لعرضها.</p>
-                <div class="p-4 text-sm text-slate-600 border-t border-slate-100"><p>المجموع قبل الخصم: {{ money(printRecord?.sub_total) }} د.ع</p><p v-if="printRecord?.discount" class="mt-1">الخصم: {{ printRecord.discount }} {{ Number(printRecord.discount_type_id_fk) === 2 ? '%' : 'د.ع' }}</p><div v-if="printRecord?.paidDetails?.length" class="mt-3 space-y-1"><p v-for="(payment, i) in printRecord.paidDetails" :key="i">{{ payment.payment_method || 'دفعة' }}: {{ money(payment.amount) }} د.ع</p></div></div>
-                <div v-if="printRecord?.loyalty_discount" class="p-4 bg-teal-50 text-sm text-teal-800">خصم الولاء: {{ money(printRecord.loyalty_discount) }} د.ع مقابل {{ printRecord.loyalty_points_spent }} نقطة</div>
+                <div class="p-4 text-sm text-slate-600 border-t border-slate-100"><p>المجموع قبل الخصم: {{ money(printRecord?.sub_total) }} {{ labSettingsStore.settings.currency_code }}</p><p v-if="printRecord?.discount" class="mt-1">الخصم: {{ printRecord.discount }} {{ Number(printRecord.discount_type_id_fk) === 2 ? '%' : labSettingsStore.settings.currency_code }}</p><div v-if="printRecord?.paidDetails?.length" class="mt-3 space-y-1"><p v-for="(payment, i) in printRecord.paidDetails" :key="i">{{ payment.payment_method || 'دفعة' }}: {{ money(payment.amount) }} {{ labSettingsStore.settings.currency_code }}</p></div></div>
+                <div v-if="printRecord?.loyalty_discount" class="p-4 bg-teal-50 text-sm text-teal-800">خصم الولاء: {{ money(printRecord.loyalty_discount) }} {{ labSettingsStore.settings.currency_code }} مقابل {{ printRecord.loyalty_points_spent }} نقطة</div>
                 <p v-if="printRecord?.notes" class="p-4 text-sm bg-amber-50 text-amber-900">ملاحظات: {{ printRecord.notes }}</p>
               </section>
               <aside class="space-y-4">
@@ -336,24 +336,24 @@ const openthermalRecord = (data) => {
         <table class="summ-tbl">
           <tr>
             <td class="lbl">Subtotal</td>
-            <td>IQD {{ printRecord?.sub_total }}</td>
+            <td>{{ labSettingsStore.settings.currency_code }} {{ printRecord?.sub_total }}</td>
           </tr>
           <tr v-if="printRecord?.discount">
             <td class="lbl">Discount</td>
-            <td>IQD {{ printRecord?.discount }}</td>
+            <td>{{ labSettingsStore.settings.currency_code }} {{ printRecord?.discount }}</td>
           </tr>
-          <tr v-if="printRecord?.loyalty_discount"><td class="lbl">خصم الولاء</td><td>IQD {{ printRecord.loyalty_discount }}</td></tr>
+          <tr v-if="printRecord?.loyalty_discount"><td class="lbl">خصم الولاء</td><td>{{ labSettingsStore.settings.currency_code }} {{ printRecord.loyalty_discount }}</td></tr>
           <tr class="total">
             <td>Total</td>
-            <td>IQD {{ printRecord?.total }}</td>
+            <td>{{ labSettingsStore.settings.currency_code }} {{ printRecord?.total }}</td>
           </tr>
           <tr class="paid-row">
             <td>Paid</td>
-            <td>IQD {{ printRecord?.paid }}</td>
+            <td>{{ labSettingsStore.settings.currency_code }} {{ printRecord?.paid }}</td>
           </tr>
           <tr class="due">
             <td>Due</td>
-            <td>IQD {{ due }}</td>
+            <td>{{ labSettingsStore.settings.currency_code }} {{ due }}</td>
           </tr>
         </table>
       </div>
@@ -372,7 +372,7 @@ const openthermalRecord = (data) => {
             <tr v-for="(pd, idx) in printRecord.paidDetails" :key="'ppd-' + idx">
               <td>{{ idx + 1 }}</td>
               <td>{{ pd.payment_method || "-" }}</td>
-              <td>IQD {{ pd.amount }}</td>
+              <td>{{ labSettingsStore.settings.currency_code }} {{ pd.amount }}</td>
             </tr>
           </tbody>
         </table>

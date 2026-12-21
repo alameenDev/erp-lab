@@ -29,6 +29,7 @@ class InvoicePatientBalanceController extends Controller
             // Anchor the total to this invoice's lab, even for a super administrator.
             // Preserve invoices entered by former staff; never cross independent labs.
             $owner = User::withTrashed()->findOrFail($invoice->lab_id_fk);
+            $balance['currency'] = \App\Models\LabSetting::where('lab_id_fk', app(AccountAccess::class)->tenantId($owner))->value('currency_code') ?? 'IQD';
             $ids = app(AccountAccess::class)->tenantUserIds($owner);
             $invoices = Invoice::where('patient_id_fk', $invoice->patient_id_fk)->whereIn('lab_id_fk', $ids);
             $payments = DB::table('invoice_paid_details')->whereNull('deleted_at')

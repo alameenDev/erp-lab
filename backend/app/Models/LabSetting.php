@@ -8,7 +8,28 @@ class LabSetting extends Model
 {
     protected $table = 'lab_settings';
 
-    protected $attributes = ['report_form_default' => true, 'report_template' => 'classic', 'previous_results_count' => 1];
+    public const PHONE_LENGTHS = [
+        964 => 10,
+        967 => 9,
+        966 => 9,
+        971 => 9,
+        20 => 10,
+        962 => 9,
+        965 => 8,
+        974 => 8,
+        973 => 8,
+        968 => 8,
+        963 => 9,
+        90 => 10,
+        970 => 9,
+        249 => 9,
+        218 => 9,
+        212 => 9,
+        216 => 8,
+        213 => 9,
+    ];
+
+    protected $attributes = ['currency_code' => 'IQD', 'dial_code' => '964', 'report_form_default' => true, 'report_template' => 'classic', 'previous_results_count' => 1];
 
     protected $fillable = [
         'lab_id_fk',
@@ -24,6 +45,8 @@ class LabSetting extends Model
         'font_family',
         'lab_display_name',
         'tagline',
+        'currency_code',
+        'dial_code',
         'report_template',
         'report_form_default',
         'print_margins',

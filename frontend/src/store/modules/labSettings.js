@@ -5,6 +5,8 @@ import { previousResultsCount } from "@/utils/resultHistory";
 import { applyBranding } from "@/utils/branding";
 
 const normalizeSettings = (data = {}) => ({
+ currency_code: "IQD",
+ dial_code: "964",
  ...data,
  report_form_default: reportFormChoice(data?.report_form_default),
  show_patient_portal_invoice_amounts: data?.show_patient_portal_invoice_amounts !== false && data?.show_patient_portal_invoice_amounts !== 0 && data?.show_patient_portal_invoice_amounts !== '0',
@@ -31,6 +33,8 @@ export const useLabSettingsStore = defineStore("labSettings", {
                font_family: "Tajawal",
                lab_display_name: "",
                tagline: "",
+               currency_code: "IQD",
+               dial_code: "964",
           },
           isLoading: false,
      }),

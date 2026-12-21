@@ -132,6 +132,8 @@ class LabSettingController extends Controller
             'font_family' => 'nullable|string|in:Tajawal,Cairo,Amiri,Inter',
             'lab_display_name' => 'nullable|string|max:255',
             'tagline' => 'nullable|string|max:255',
+            'currency_code' => $this->patientPortalDefaults() ? 'sometimes|required|string|in:IQD,YER,SAR,AED,EGP,JOD,KWD,QAR,BHD,OMR,SYP,TRY,ILS,SDG,LYD,MAD,TND,DZD,USD,EUR' : 'prohibited',
+            'dial_code' => $this->patientPortalDefaults() ? 'sometimes|required|string|in:'.implode(',', array_keys(LabSetting::PHONE_LENGTHS)) : 'prohibited',
             'logo' => 'nullable|image|mimes:jpeg,png,jpg,gif,webp|max:5120',
             // Print settings
             'report_template' => 'sometimes|required|in:classic,modern',
@@ -238,7 +240,7 @@ class LabSettingController extends Controller
         }
 
         // Update nullable string fields
-        foreach (['lab_display_name', 'tagline'] as $field) {
+        foreach (['lab_display_name', 'tagline', 'currency_code', 'dial_code'] as $field) {
             if (array_key_exists($field, $validated)) {
                 $setting->$field = $validated[$field];
             }
@@ -343,6 +345,8 @@ class LabSettingController extends Controller
                 'logo' => null,
                 'lab_display_name' => null,
                 'tagline' => null,
+                'currency_code' => 'IQD',
+                'dial_code' => '964',
                 'print_margins' => ['top' => 20, 'bottom' => 20, 'left' => 15, 'right' => 15],
                 'report_template' => 'classic',
                 'report_form_default' => true,

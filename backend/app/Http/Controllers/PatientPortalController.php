@@ -142,6 +142,7 @@ class PatientPortalController extends Controller
                 ->orderBy('sort_order')->orderBy('name')
                 ->get(['id', 'name', 'specialty', 'description', 'photo', 'phone', 'whatsapp', 'links', 'bookable'])
                 : [],
+            'currency_code' => $lab?->labSetting?->currency_code ?? 'IQD',
             'ai_enabled' => $lab ? (bool) ($lab->labSetting?->ai_config['enabled'] ?? false) : false,
         ])->header('Cache-Control', 'private, no-store');
     }
@@ -302,7 +303,7 @@ class PatientPortalController extends Controller
         $code = (string) random_int(100000, 999999);
         $access->setOtp($code);
 
-        $this->sendWhatsAppText($phone, "رمز التحقق الخاص بك: {$code}\nصالح لمدة 5 دقائق.");
+        $this->sendWhatsAppText($phone, "رمز التحقق الخاص بك: {$code}\nصالح لمدة 5 دقائق.", $this->patientLab($patient)?->labSetting?->dial_code ?? '964');
 
         return response()->json(['message' => 'تم إرسال رمز التحقق']);
     }
@@ -401,20 +402,13 @@ class PatientPortalController extends Controller
      * configuration checks and phone normalization instead of duplicating
      * them here.
      */
-    private function sendWhatsAppText(string $phone, string $message): void
+    private function sendWhatsAppText(string $phone, string $message, string $dial): void
     {
-        $phone = preg_replace('/\s+/', '', $phone);
-        if (str_starts_with($phone, '+')) {
-            $phone = substr($phone, 1);
-        }
-        if (str_starts_with($phone, '00')) {
-            $phone = substr($phone, 2);
-        }
-        if (str_starts_with($phone, '0')) {
-            $phone = '964'.substr($phone, 1);
-        }
-        if (! str_starts_with($phone, '964')) {
-            $phone = '964'.$phone;
+        $phone = preg_replace('/[\s()\-]+/', '', $phone);
+        if (str_starts_with($phone, '+') || str_starts_with($phone, '00')) {
+            $phone = preg_replace('/^(?:\+|00)/', '', $phone);
+        } elseif (!str_starts_with($phone, $dial) || strlen($phone) <= \App\Models\LabSetting::PHONE_LENGTHS[$dial]) {
+            $phone = $dial.preg_replace('/^0/', '', $phone);
         }
 
         try {

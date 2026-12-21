@@ -225,23 +225,23 @@ const hasIndividualTests = computed(() => printRecord.value?.tests?.length > 0 |
       <!-- ===== Financial Summary ===== -->
       <div class="summary">
         <div class="sum-row">
-          <span>Subtotal</span>
+          <span>Subtotal ({{ labSettingsStore.settings.currency_code }})</span>
           <span>{{ printRecord?.sub_total }}</span>
         </div>
         <div v-if="printRecord?.discount" class="sum-row">
-          <span>Discount</span>
+          <span>Discount ({{ labSettingsStore.settings.currency_code }})</span>
           <span>- {{ printRecord?.discount }}</span>
         </div>
         <div class="sum-row total">
-          <span>Total</span>
+          <span>Total ({{ labSettingsStore.settings.currency_code }})</span>
           <span>{{ printRecord?.total }}</span>
         </div>
         <div class="sum-row">
-          <span>Paid</span>
+          <span>Paid ({{ labSettingsStore.settings.currency_code }})</span>
           <span>{{ printRecord?.paid }}</span>
         </div>
         <div class="sum-row due">
-          <span>Due</span>
+          <span>Due ({{ labSettingsStore.settings.currency_code }})</span>
           <span>{{ due }}</span>
         </div>
       </div>

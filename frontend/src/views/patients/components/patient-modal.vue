@@ -1,4 +1,10 @@
 <script setup>
+import { useLabSettingsStore } from '@/store/modules/labSettings';
+import { phoneLength } from '@/utils/labRegion';
+const labRegion = useLabSettingsStore();
+const dial = computed(() => labRegion.settings.dial_code || '964');
+const digits = computed(() => phoneLength(dial.value));
+const originalPhone = ref('');
 import PatientAgeInput from '@/components/patients/PatientAgeInput.vue';
 import PatientAdditionalInfo from '@/components/patients/PatientAdditionalInfo.vue';
 import { useAuthStore } from "@/store/modules/auth";
@@ -96,7 +102,7 @@ const create = async () => {
 
   isSubmitting.value = true;
   try {
-    record.value.phone_number = formatPatientPhone(record.value.phone);
+    record.value.phone_number = formatPatientPhone(record.value.phone, dial.value);
     record.value.gender_id_fk = record.value.gender_type_id_fk;
 
     await patientsStore.AddPatient();
@@ -114,7 +120,7 @@ const update = async () => {
 
   isSubmitting.value = true;
   try {
-    record.value.phone_number = formatPatientPhone(record.value.phone);
+    record.value.phone_number = formatPatientPhone(record.value.phone, dial.value);
     record.value.gender_id_fk = record.value.gender_type_id_fk;
 
     await patientsStore.UpdatePatient();
@@ -127,7 +133,7 @@ const update = async () => {
 };
 
 const onPhoneInput = (e) => {
-  record.value.phone = localPatientPhone(e.target.value);
+  record.value.phone = localPatientPhone(e.target.value, dial.value);
   e.target.value = record.value.phone;
   errors.value.phone = '';
 };
@@ -137,7 +143,8 @@ const onPhoneInput = (e) => {
 watch(dialog, (open) => {
   if (!open) patientsStore.cancelSearch();
   if (open) {
-    record.value.phone = localPatientPhone(record.value.phone || record.value.phone_number);
+    originalPhone.value = record.value.id ? record.value.phone_number : '';
+    record.value.phone = localPatientPhone(record.value.phone || record.value.phone_number, dial.value);
     errors.value.phone = '';
   }
 }, { immediate: true });
@@ -168,9 +175,9 @@ const validate = () => {
     errors.value.title = t("errorMessage");
     isValid = false;
   }
-  record.value.phone = localPatientPhone(record.value.phone);
-  if (!validPatientPhone(record.value.phone)) {
-    errors.value.phone = t("invalid_phone") || "Phone must be 10 digits (e.g. 7703814484)";
+  record.value.phone = localPatientPhone(record.value.phone, dial.value);
+  if (record.value.phone !== originalPhone.value && !validPatientPhone(record.value.phone, dial.value)) {
+    errors.value.phone = 'رقم الهاتف يجب أن يتكون من ' + digits.value + ' أرقام بعد مفتاح الدولة';
     isValid = false;
   }
 
@@ -204,7 +211,7 @@ watch(patient, (v) => {
   if (v) {
     isNameShow.value = false;
     Object.assign(record.value, v);
-    record.value.phone = localPatientPhone(v.phone_number ?? v.phone);
+    record.value.phone = localPatientPhone(v.phone_number ?? v.phone, dial.value);
   }
 });
 
@@ -350,13 +357,13 @@ onMounted(() => {
               <div>
                 <label for="patient-phone" class="block text-sm font-medium text-slate-700 mb-2">{{ t("phone_number") }}</label>
                 <div class="relative" dir="ltr">
-                  <span class="absolute inset-y-0 start-0 flex items-center ps-4 text-slate-600 font-semibold text-sm">+964</span>
+                  <span class="absolute inset-y-0 start-0 flex items-center ps-4 text-slate-600 font-semibold text-sm" dir="ltr" v-if="!record.phone?.startsWith?.('+')">+{{ dial }}</span>
                   <input
                     id="patient-phone"
                     type="tel"
                     :value="record.phone"
                     @input="onPhoneInput"
-                    placeholder="7XXXXXXXXX"
+                    :placeholder="'X'.repeat(digits)"
                     class="w-full ps-16 pe-4 py-3 bg-slate-50 border rounded-xl text-slate-700 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 focus:bg-white outline-none transition-all"
                     :class="errors.phone ? 'border-red-400' : 'border-slate-200'"
                     dir="ltr"

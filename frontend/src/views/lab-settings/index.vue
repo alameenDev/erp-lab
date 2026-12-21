@@ -2,6 +2,7 @@
 const props = defineProps({ referralMode: { type: Boolean, default: false } });
 import { reportCommentsVisible } from "@/utils/resultComments";
 import { ref, computed, onMounted } from "vue";
+import { countries, currencies } from "@/utils/labRegion";
 import { useLabSettingsStore } from "@/store/modules/labSettings";
 import { storeToRefs } from "pinia";
 import { t, showAlertWithConfirm } from "@/utils/helper";
@@ -26,6 +27,7 @@ const documents = ref(JSON.parse(JSON.stringify(documentDefaults)));
 const communication = ref({invoice:"",result:""});
 const toast = useToast();
 const store = useLabSettingsStore();
+const regionDraft = ref({ currency_code: "IQD", dial_code: "964" });
 const { settings, isLoading } = storeToRefs(store);
 
 const lang = computed(() => localStorage.getItem("locale") || "ar");
@@ -56,6 +58,7 @@ const fonts = [
 
 onMounted(async () => {
      await store.GetSettings();
+     regionDraft.value = { currency_code: settings.value.currency_code || "IQD", dial_code: settings.value.dial_code || "964" };
      const s = settings.value;
      documents.value = {invoice:documentConfig(s,'invoice'),thermal:documentConfig(s,'thermal')};
      communication.value = {invoice:s.whatsapp_invoice_message || '',result:s.whatsapp_result_message || ''};
@@ -139,6 +142,10 @@ const save = async () => {
           formData.append("secondary_color", settings.value.secondary_color || "#14b8a6");
           formData.append("font_family", settings.value.font_family || "Tajawal");
           formData.append("lab_display_name", settings.value.lab_display_name || "");
+          if (!props.referralMode) {
+               formData.append("currency_code", regionDraft.value.currency_code);
+               formData.append("dial_code", regionDraft.value.dial_code);
+          }
           formData.append("tagline", settings.value.tagline || "");
           formData.append("report_form_default", settings.value.report_form_default ? "1" : "0");
           formData.append("report_template", settings.value.report_template || "classic");
@@ -321,6 +328,20 @@ const resetBranding = async () => {
                                         <label class="block text-sm font-medium text-slate-700 mb-2">{{ t("tagline") }}</label>
                                         <input type="text" v-model="settings.tagline" class="w-full px-3 py-2.5 border border-slate-200 rounded-lg text-sm" />
                                    </div>
+                                   <label v-if="!referralMode" class="block text-sm font-medium text-slate-700">
+                                        عملة الفواتير
+                                        <select v-model="regionDraft.currency_code" class="mt-2 w-full px-3 py-2.5 border border-slate-200 rounded-lg bg-white">
+                                             <option v-for="c in currencies" :key="c.currency" :value="c.currency">{{ c.label }} ({{ c.currency }})</option>
+                                        </select>
+                                        <small class="block mt-1 text-slate-500">يتغير رمز العملة في الفواتير دون تحويل المبالغ.</small>
+                                   </label>
+                                   <label v-if="!referralMode" class="block text-sm font-medium text-slate-700">
+                                        مفتاح الاتصال للمرضى وواتساب
+                                        <select v-model="regionDraft.dial_code" class="mt-2 w-full px-3 py-2.5 border border-slate-200 rounded-lg bg-white">
+                                             <option v-for="c in countries" :key="c.dial" :value="c.dial">{{ c.name }} ‎+{{ c.dial }}</option>
+                                        </select>
+                                        <small class="block mt-1 text-slate-500">يُضاف تلقائياً للأرقام المحلية فقط.</small>
+                                   </label>
                               </div>
                          </div>
                     </template>
