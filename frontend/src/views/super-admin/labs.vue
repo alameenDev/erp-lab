@@ -10,6 +10,7 @@ const store = useSuperAdminStore();
 const { labs, labsPagination } = storeToRefs(store);
 
 const search = ref("");
+const showAll = ref(false);
 const subscriptionStatus = ref("");
 const labDetailVisible = ref(false);
 const renewalId = ref(null);
@@ -35,6 +36,7 @@ const onRenewed = async (sub) => {
 
 const filters = () => ({
      page: labsPagination.value.current_page,
+     show_all: showAll.value ? 1 : undefined,
      search: search.value || undefined,
      subscription_status: subscriptionStatus.value || undefined,
 });
@@ -69,7 +71,7 @@ const statusBadge = (sub) => {
      return map[sub.effective_status || sub.status] || { text: sub.status, class: "bg-gray-100 text-gray-600" };
 };
 
-onMounted(loadLabs);
+onMounted(applyFilter);
 </script>
 
 <template>
@@ -107,6 +109,10 @@ onMounted(loadLabs);
                          <option value="suspended">{{ t("subscription_suspended") }}</option>
                     </select>
                </div>
+               <label class="inline-flex items-center gap-2 h-10 text-sm font-medium text-gray-700 cursor-pointer">
+                    <input type="checkbox" v-model="showAll" @change="applyFilter" class="rounded text-blue-600" />
+                    {{ t("all_labs") }} ({{ labsPagination.total }})
+               </label>
                <UiButton @click="applyFilter" class="h-10">{{ t("search") }}</UiButton>
           </div>
 
@@ -131,7 +137,7 @@ onMounted(loadLabs);
                          <tbody class="divide-y divide-gray-50">
                               <tr v-for="(lab, i) in labs" :key="lab.id" class="hover:bg-gray-50/50">
                                    <td class="px-4 py-3 text-gray-500">{{ (labsPagination.current_page - 1) * labsPagination.per_page + i + 1 }}</td>
-                                   <td class="px-4 py-3 font-medium text-gray-900">{{ lab.name }}</td>
+                                   <td class="px-4 py-3 font-medium text-gray-900">{{ lab.name }} <bdi class="block text-xs text-gray-500">#{{ lab.id }}</bdi></td>
                                    <td class="px-4 py-3 text-gray-600">{{ lab.email }}</td>
                                    <td class="px-4 py-3 text-gray-600">{{ lab.phone_number }}</td>
                                    <td class="px-4 py-3">
@@ -155,6 +161,10 @@ onMounted(loadLabs);
                                         >
                                              {{ t("view") }}
                                         </button>
+                                        <RouterLink :to="{ name: 'super-admin-copy-data', query: { source: lab.id } }"
+                                             class="block mt-2 text-sm font-semibold text-teal-700 whitespace-nowrap hover:underline">
+                                             {{ t("copy_lab_data") }}
+                                        </RouterLink>
                                    </td>
                               </tr>
                               <tr v-if="!labs.length">

@@ -21,6 +21,7 @@ export const useLabDataCopyStore = defineStore("labDataCopy", {
           // Per-type item lists (separate so switching tabs preserves state)
           items: {},
           itemsLoading: false,
+          itemsRequest: 0,
           itemsPagination: {
                current_page: 1,
                last_page: 1,
@@ -48,16 +49,20 @@ export const useLabDataCopyStore = defineStore("labDataCopy", {
 
           async fetchItems(page = 1) {
                if (!this.fromLabId || !this.activeType) return;
+               const request = ++this.itemsRequest;
+               const source = this.fromLabId;
+               const type = this.activeType;
                this.itemsLoading = true;
                try {
                     const { data } = await $http.get(
                          `/super-admin/lab-data/${this.fromLabId}/${this.activeType}`,
                          { params: { search: this.itemsSearch || undefined, per_page: 50, page } }
                     );
-                    this.items[this.activeType] = data.data || [];
+                    if (request !== this.itemsRequest || source !== this.fromLabId || type !== this.activeType) return;
+                    this.items[type] = data.data || [];
                     this.itemsPagination = data.pagination || this.itemsPagination;
                } finally {
-                    this.itemsLoading = false;
+                    if (request === this.itemsRequest) this.itemsLoading = false;
                }
           },
 
@@ -103,9 +108,11 @@ export const useLabDataCopyStore = defineStore("labDataCopy", {
           },
 
           async preview() {
+               const payload = this.buildPayload();
                this.previewLoading = true;
                try {
-                    const { data } = await $http.post("/super-admin/lab-data/preview", this.buildPayload());
+                    const { data } = await $http.post("/super-admin/lab-data/preview", payload);
+                    if (JSON.stringify(payload) !== JSON.stringify(this.buildPayload())) return;
                     this.previewSummary = data.summary || {};
                     return data.summary;
                } finally {

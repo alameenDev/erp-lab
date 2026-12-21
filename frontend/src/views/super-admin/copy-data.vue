@@ -1,18 +1,21 @@
 <script setup>
 import { ref, computed, onMounted, watch } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { storeToRefs } from "pinia";
-import { useSuperAdminStore } from "@/store/modules/superAdmin";
+import { $http } from "@/plugins/axios";
+import LabCopyPicker from "./components/LabCopyPicker.vue";
 import { useLabDataCopyStore } from "@/store/modules/labDataCopy";
 import { t, showAlertWithConfirm } from "@/utils/helper";
 import { useToast } from "@/composables/useToast";
 
 const router = useRouter();
-const superAdmin = useSuperAdminStore();
+const route = useRoute();
 const copyStore = useLabDataCopyStore();
 const toast = useToast();
 
-const { labs } = storeToRefs(superAdmin);
+const labs = ref([]);
+const loadingLabs = ref(true);
+const failedLabs = ref(false);
 const {
      fromLabId, toLabId, activeType, selection,
      items, itemsLoading, itemsPagination, itemsSearch,
@@ -32,10 +35,13 @@ const dataTypes = [
 
 const labLabel = (id) => {
      const l = labs.value?.find((x) => x.id === id);
-     return l ? l.name : "—";
+     return l ? `${l.name} (#${l.id})` : "—";
 };
 
-const onSourceChange = () => {
+const onSourceChange = (id) => {
+     fromLabId.value = id;
+     if (toLabId.value === id) toLabId.value = null;
+     copyStore.itemsSearch = "";
      copyStore.resetSelection();
      copyStore.fetchItems(1);
 };
@@ -43,7 +49,6 @@ const onSourceChange = () => {
 const onTypeChange = (key) => {
      copyStore.activeType = key;
      copyStore.itemsSearch = "";
-     copyStore.fetchItems(1);
 };
 
 let searchTimer;
@@ -107,10 +112,27 @@ const runCopy = async () => {
 
 const friendlyType = (key) => dataTypes.find((d) => d.key === key)?.label || key;
 
-onMounted(async () => {
-     // Load labs list (admin only sees labs of role_id=2)
-     await superAdmin.GetLabs({ per_page: 200 });
+const loadLabs = async () => {
+     loadingLabs.value = true;
+     failedLabs.value = false;
+     try {
+          const { data } = await $http.get("/super-admin/labs", { params: { view: "copy-options" } });
+          if (!Array.isArray(data.data) || data.pagination) throw new Error("Incomplete lab directory");
+          labs.value = data.data.map(lab => ({ ...lab, id: Number(lab.id) }));
+     } catch {
+          failedLabs.value = true;
+     } finally {
+          loadingLabs.value = false;
+     }
+     const source = labs.value.find(l => l.id === Number(route.query.source));
+     if (source) onSourceChange(source.id);
+};
+
+onMounted(() => {
+     copyStore.$reset();
+     loadLabs();
 });
+watch([toLabId, selection], () => { previewSummary.value = null; }, { deep: true });
 
 // When user picks a different type tab, fetch items if source is set
 watch(activeType, () => {
@@ -142,24 +164,14 @@ watch(activeType, () => {
                     <span class="w-7 h-7 rounded-full bg-primary-600 text-white text-sm font-bold flex items-center justify-center">1</span>
                     <h2 class="font-bold text-slate-800 dark-mode:text-slate-100">{{ t("select_labs") || "Select source and destination" }}</h2>
                </div>
-               <div class="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] gap-3 items-end">
-                    <div>
-                         <label class="block text-xs font-semibold text-slate-600 dark-mode:text-slate-400 mb-1.5 uppercase tracking-wider">{{ t("from_lab") || "From lab" }}</label>
-                         <select v-model="fromLabId" @change="onSourceChange" class="w-full px-4 py-2.5 bg-slate-50 dark-mode:bg-slate-800 border border-slate-200 dark-mode:border-slate-700 rounded-xl text-slate-700 dark-mode:text-slate-200 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 cursor-pointer">
-                              <option :value="null" disabled>{{ t("select_lab") || "Choose source lab" }}</option>
-                              <option v-for="l in labs" :key="l.id" :value="l.id">{{ l.name }}</option>
-                         </select>
-                    </div>
+               <p v-if="loadingLabs" role="status">{{ t("loading") }}</p>
+               <button v-else-if="failedLabs" type="button" @click="loadLabs" class="text-red-600">{{ t("error") }} · {{ t("retry") }}</button>
+               <div v-else class="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] gap-3 items-end">
+                    <LabCopyPicker :labs="labs" :label="t('from_lab')" :model-value="fromLabId" @update:model-value="onSourceChange" />
                     <div class="flex items-center justify-center pb-2 text-slate-400">
                          <svg class="w-6 h-6 rtl:rotate-180" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" d="M14 5l7 7m0 0l-7 7m7-7H3" /></svg>
                     </div>
-                    <div>
-                         <label class="block text-xs font-semibold text-slate-600 dark-mode:text-slate-400 mb-1.5 uppercase tracking-wider">{{ t("to_lab") || "To lab" }}</label>
-                         <select v-model="toLabId" class="w-full px-4 py-2.5 bg-slate-50 dark-mode:bg-slate-800 border border-slate-200 dark-mode:border-slate-700 rounded-xl text-slate-700 dark-mode:text-slate-200 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 cursor-pointer">
-                              <option :value="null" disabled>{{ t("select_lab") || "Choose destination lab" }}</option>
-                              <option v-for="l in labs" :key="l.id" :value="l.id" :disabled="l.id === fromLabId">{{ l.name }}</option>
-                         </select>
-                    </div>
+                    <LabCopyPicker :labs="labs" :label="t('to_lab')" :exclude="fromLabId" v-model="toLabId" />
                </div>
                <p v-if="fromLabId && toLabId && fromLabId === toLabId" class="text-xs text-danger-600 mt-2">
                     {{ t("source_dest_must_differ") || "Source and destination must be different labs." }}
