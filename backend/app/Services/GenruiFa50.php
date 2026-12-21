@@ -68,6 +68,19 @@ final class GenruiFa50
         return $matches[0];
     }
 
+    /** Match the exact raw observation and keep the same resend identity as the standalone bridge. */
+    public function basketReading(string $raw, array $submitted): array
+    {
+        abort_unless(preg_match('/^MSH\|[^|\r]*\|\s*Genius\s*\|\s*FA50\s*\|/i', $raw)
+            && substr_count($raw, 'MSH|') === 1, 422, 'Not an FA50 message.');
+        [$row,$sample,$key,$type,$repeat] = $this->parse($raw, $submitted);
+        $review = self::reviewable($type,$row,$repeat);
+        abort_unless($review || ($type === 'NM' && $row['result_status'] === 'F' && self::numeric($row)),
+            422, 'FA50: unsupported value or status.');
+        $delivery = hash('sha256', json_encode([self::ADAPTER,$sample,$key,$row,$type], JSON_THROW_ON_ERROR));
+        return compact('row','sample','key','review','delivery');
+    }
+
     private function invoice(LabDevice $device, string $barcode): ?Invoice
     {
         $found = Invoice::whereIn('lab_id_fk', app(AccountAccess::class)->tenantUserIds($device->lab))
@@ -314,7 +327,7 @@ final class GenruiFa50
             'applied_at'=>now(), 'status'=>'applied', 'instrument_metadata'=>$meta, 'error_message'=>null]);
     }
 
-    private function readingFields(array $row, $test): array
+    public function readingFields(array $row, $test): array
     {
         $unit = trim($row['unit']);
         $range = trim($row['reference_range']);

@@ -374,7 +374,7 @@ const timeAgo = (dateStr) => {
                                    <td class="p-4 text-center"><div class="flex flex-wrap justify-center gap-2 min-w-[170px]">
                                         <button v-if="isMappedAnalyzer(result) && result.device && !result.device.deleted_at && havePermission('devices edit')" @click="mapping = { device: result.device, sourceKey: result.instrument_metadata.mapping_key }" class="px-3 py-1.5 text-xs text-teal-800 bg-teal-50 rounded-lg">{{ lang === 'ar' ? 'ربط التحاليل' : 'Test mapping' }}</button>
                                         <button v-if="havePermission('medical reports update') && (!isMappedAnalyzer(result) || (result.mapped_test && (result.review_required || !result.instrument_metadata.warnings?.length))) && (result.status === 'matched' || (result.delivery_id && result.status === 'pending')) && !result.device?.deleted_at" :disabled="applyingResult !== null" @click="applyResult(result)" class="px-3 py-1.5 text-xs font-medium text-white bg-green-600 rounded-lg disabled:opacity-50">{{ t('apply_results') }}</button>
-                                        <button v-if="result.delivery_id && !isMappedAnalyzer(result) && havePermission('medical reports update') && !result.device?.deleted_at" :disabled="applyingResult !== null" @click="applyResult(result, true)" class="rounded-lg border border-amber-400 px-3 py-1.5 text-xs font-semibold text-amber-800 disabled:opacity-50">استبدال نتيجة CBC بهذا الإرسال</button>
+                                        <button v-if="result.delivery_id && !result.instrument_metadata?.basket && !isMappedAnalyzer(result) && havePermission('medical reports update') && !result.device?.deleted_at" :disabled="applyingResult !== null" @click="applyResult(result, true)" class="rounded-lg border border-amber-400 px-3 py-1.5 text-xs font-semibold text-amber-800 disabled:opacity-50">استبدال نتيجة CBC بهذا الإرسال</button>
                                         <button @click="detailResult = result" class="px-3 py-1.5 text-xs text-blue-700 border rounded-lg">{{ t('device_result_details') }}</button>
                                    </div></td>
                               </tr>
@@ -407,7 +407,13 @@ const timeAgo = (dateStr) => {
                               · {{ detailResult.instrument_metadata.orders[0].date }}
                               · {{ detailResult.instrument_metadata.orders[0].reason }}
                          </p>
-                         <p v-if="detailResult.delivery_id && !isMappedAnalyzer(detailResult)" class="bg-blue-50 p-3 rounded-lg mb-3">تُنقل نتائج CBC إلى الفاتورة المطابقة للباركود عندما يكون كود ربط التحليل 12345678. النقل لا يعتمد التقرير. يمكنك اختيار استبدال نتيجة CBC بهذا الإرسال من القائمة؛ راجع القيم ووقت الاستلام قبل التأكيد. التقارير الموقعة أو المرسلة تحتاج إعادة فتحها وفق إجراءات المختبر أولاً. الفحوصات التي تبدأ بـ @ تبقى هنا لأنها بحثية فقط.</p>
+                         <div v-if="detailResult.instrument_metadata?.basket" class="bg-teal-50 text-teal-900 p-3 rounded-lg mb-3">
+                              <strong>{{ lang === 'ar' ? 'سلة النتائج · نُقلت إلى المسودة' : 'Result basket · Saved to draft' }}</strong>
+                              <div dir="ltr" class="break-words">Sample: {{ detailResult.instrument_metadata.source_id || '—' }} · Invoice barcode: {{ detailResult.specimen_barcode }} · Operator #{{ detailResult.instrument_metadata.applied_by }}</div>
+                              <div>{{ detailResult.instrument_metadata.assignment_reason }}</div>
+                              <div class="text-xs font-mono break-all">{{ detailResult.instrument_metadata.submission }}</div>
+                         </div>
+                         <p v-else-if="detailResult.delivery_id && !isMappedAnalyzer(detailResult)" class="bg-blue-50 p-3 rounded-lg mb-3">تُنقل نتائج CBC إلى الفاتورة المطابقة للباركود عندما يكون كود ربط التحليل 12345678. النقل لا يعتمد التقرير. يمكنك اختيار استبدال نتيجة CBC بهذا الإرسال من القائمة؛ راجع القيم ووقت الاستلام قبل التأكيد. التقارير الموقعة أو المرسلة تحتاج إعادة فتحها وفق إجراءات المختبر أولاً. الفحوصات التي تبدأ بـ @ تبقى هنا لأنها بحثية فقط.</p>
                          <p class="mb-3">حالة المطابقة: {{ detailResult.invoice ? 'مرتبطة بالفاتورة #' + detailResult.invoice.id : 'لا توجد فاتورة مطابقة؛ راجع باركود العينة' }}</p>
                          <div v-for="(warning, index) in detailResult.instrument_metadata?.warnings || []" :key="'w'+index" class="bg-amber-50 text-amber-900 rounded-lg p-3 mb-2">{{ warning }}</div>
                          <div v-for="(comment, index) in detailResult.instrument_metadata?.comments || []" :key="'c'+index" class="border rounded-lg p-3 mb-2">{{ comment.code || 'العينة' }}: {{ comment.text }}</div>

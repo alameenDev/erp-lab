@@ -231,6 +231,7 @@ class DeviceResultController extends Controller
             }
         }
 
+        abort_if(!empty($result->instrument_metadata['basket']), 409, 'Basket already applied.');
         if (($result->instrument_metadata['adapter'] ?? '') === BiolineBc230::ADAPTER) {
             return app(BiolineBc230::class)->apply($result, $request);
         }

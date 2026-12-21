@@ -1,0 +1,118 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\{DeviceResult, Invoice, InvoiceTestRel, LabDevice, Patient, Package, ResultType, Subscription, Test as Assay, User};
+use Database\Seeders\ReferenceDataSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+final class LabBasketTest extends TestCase
+{
+    use RefreshDatabase;
+    private const API = '/api/lab-basket/';
+
+    private function setupBasket(): array
+    {
+        $this->seed(ReferenceDataSeeder::class);
+        $lab = User::create(['role_id'=>2,'name'=>'Test','email'=>'basket@example.test','password'=>'pw']);
+        config(['madina.lab_id'=>$lab->id]);
+        Subscription::create(['lab_id_fk'=>$lab->id,'plan_name'=>'Test','status'=>'active','start_date'=>today(),'end_date'=>today()->addMonth()]);
+        $lab->givePermissionTo(['devices view','devices edit','medical reports update']);
+        $this->actingAs($lab);
+        $person = User::create(['role_id'=>6,'name'=>'اختبار','email'=>'testpatient@example.test','password'=>'pw']);
+        $patient = Patient::create(['creator_id'=>$lab->id,'user_id'=>$person->id,'code'=>'P-1']);
+        $invoice = Invoice::create(['lab_id_fk'=>$lab->id,'patient_id_fk'=>$patient->id,'barcode'=>'000047','is_done'=>false]);
+        $common = ['lab_id'=>$lab->id];
+        $body = $common+['barcode'=>'000047','patient_id'=>$patient->id,'invoice_id'=>$invoice->id,
+            'submission_id'=>(string)Str::uuid(),'reason'=>'Checked analyzer sample label'];
+        $this->postJson(self::API.'profile')->assertOk()->assertJsonPath('lab_id',$lab->id);
+        $this->postJson(self::API.'orders',$common+['q'=>'اختبار'])->assertJsonPath('orders.0.barcode','000047');
+        $this->postJson(self::API.'orders',$common+['barcode'=>'47'])->assertJsonCount(0,'orders');
+        $snapshot = [];
+        foreach (['bioline_bc230'=>['GLU','mg/dL'],'genrui_fa50'=>['TSH','mIU/L'],'madina_dh3x'=>['CBC','panel']] as $adapter=>[$name,$unit]) {
+            $d = LabDevice::create(['lab_id_fk'=>$lab->id,'name'=>$name,'api_token'=>LabDevice::generateApiToken(),
+                'connection_config'=>['bridge_adapter'=>$adapter]]);
+            $test = Assay::create(['lab_id_fk'=>$lab->id,'name'=>$name,'unit'=>$unit,'price'=>0,'interface_code'=>$name==='CBC'?'12345678':null,
+                'result_type_id_fk'=>ResultType::where('result_type_name','Number')->value('id')]);
+            $this->withHeader('X-Lab-Device-'.$d->id,$d->api_token);
+            $snapshot[] = ['id'=>$test->id,'unit'=>$unit];
+            $item = ['device_id'=>$d->id,'adapter'=>$adapter,'test_id'=>$test->id,'name'=>$name,'unit'=>$unit];
+            $rows = $this->postJson(self::API.'sync',$common+$item)->assertOk()->json('mappings');
+            $row = collect($rows)->firstWhere('name',$name);
+            if ($name!=='CBC') {
+                $this->putJson('/api/devices/'.$d->id.'/test-mappings',['key'=>$row['key'],'test_id'=>$test->id,'previous_id'=>null])->assertOk();
+            } else {
+                $this->postJson(self::API.'panel',$common+$item+['previous'=>'12345678','code'=>'12345678'])->assertOk();
+            }
+            if ($name==='GLU') {
+                $raw='21/12/26;GLU;E;0.00;mg/dl;;NM;';
+                $item['unit']='mg/dl';
+                $item+=['raw'=>$raw,'sample'=>'','value'=>'0.00','line'=>2,'occurrence'=>1,
+                    'batch_hash'=>str_repeat('a',64),'checksum_verified'=>true,
+                    'client_id'=>hash('sha256',implode("\x1f",[...explode(';',rtrim($raw,';')),1]))];
+            } elseif ($name==='TSH') {
+                $item+=['raw'=>"MSH|^~\\&|Genius|FA50|||20261216120000||ORU^R01|M1|P|2.3.1\r"
+                    ."OBR|1||S1||001|TSH|20261216120000||||||||\rOBX|1|ST||TSH|2.5|mIU/L|0.3-4.0|N|||||2.5|0-100\r",
+                    'value'=>'2.5','flags'=>'N','reference_range'=>'0.3-4.0','sample'=>'S1','client_id'=>str_repeat('b',64)];
+            } else {
+                $p = json_decode(file_get_contents(base_path('../bridge/tests/madina_payload.json')),true);
+                $lines=explode("\r",$p['raw_message']);
+                $head=explode('|',$lines[0]);
+                $head[6]='';
+                $lines[0]=implode('|',$head);
+                $item+=['raw'=>$p['raw_message'],'sample'=>$p['specimen_barcode'],'value'=>'21','client_id'=>hash('sha256',implode("\r",$lines))];
+            }
+            $body['items'][]=$item;
+        }
+        $package = Package::create(['lab_id_fk'=>$lab->id,'name'=>'Pack','price'=>0]);
+        $rel = InvoiceTestRel::create(['invoice_id_fk'=>$invoice->id,'package_id_fk'=>$package->id,'package_tests'=>$snapshot,'is_done'=>false]);
+        return [$body,$rel,$invoice,$lab];
+    }
+
+    public function test_one_invoice_three_devices_package_draft_and_receipt(): void
+    {
+        [$data,$rel,$invoice] = $this->setupBasket();
+        $proof=$this->postJson(self::API.'preview',$data)->assertOk()->assertJsonCount(3,'rows')->json('proof');
+        $this->assertDatabaseCount('device_results',0);
+        $data+=['proof'=>$proof,'confirmed'=>true];
+        $receipt=$this->postJson(self::API.'send',$data)->assertOk()->assertJsonCount(3,'results')->json();
+        $this->postJson(self::API.'send',$data)->assertExactJson($receipt);
+        $this->postJson(self::API.'receipt',['lab_id'=>$data['lab_id'],'submission_id'=>$data['submission_id']])->assertExactJson($receipt);
+        $values=$rel->fresh()->package_tests;
+        $this->assertSame('0.00',$values[0]['result']);
+        $this->assertSame('2.5',$values[1]['result']);
+        $this->assertCount(21,$values[2]['sub_tests']);
+        $this->assertCount(3,$values[2]['content']['dh3x_histograms']);
+        $this->assertSame(3,DeviceResult::where('status','applied')->where('invoice_id_fk',$invoice->id)->count());
+        $this->assertFalse($invoice->fresh()->is_done);
+        $data['submission_id']=(string)Str::uuid();
+        $this->postJson(self::API.'preview',$data)->assertStatus(409);
+    }
+
+    public function test_operator_review_identity_and_all_or_nothing(): void
+    {
+        [$data,$rel,$invoice,$lab]=$this->setupBasket();
+        $before=$rel->package_tests;
+        $this->postJson(self::API.'send',$data)->assertConflict();
+        $this->postJson(self::API.'preview',array_replace($data,['reason'=>'']))->assertUnprocessable();
+        $this->postJson(self::API.'preview',array_replace($data,['patient_id'=>999]))->assertUnprocessable();
+        $this->postJson(self::API.'orders',['lab_id'=>$lab->id+1])->assertForbidden();
+        $bad=$data;
+        $bad['items'][2]['raw']=str_replace('^PNG^','^BROKEN^',$bad['items'][2]['raw']);
+        $this->postJson(self::API.'preview',$bad)->assertUnprocessable();
+        $proof=$this->postJson(self::API.'preview',$data)->assertOk()->json('proof');
+        $data+=['confirmed'=>true,'proof'=>$proof];
+        $this->postJson(self::API.'send',array_replace($data,['reason'=>'changed']))->assertConflict();
+        $invoice->update(['is_signed'=>true]);
+        $this->postJson(self::API.'send',$data)->assertUnprocessable();
+        $invoice->update(['is_signed'=>false]);
+        $this->withHeader('X-Lab-Device-'.$data['items'][1]['device_id'],str_repeat('f',64))
+            ->postJson(self::API.'send',$data)->assertUnauthorized();
+        $lab->revokePermissionTo('medical reports update');
+        $this->postJson(self::API.'send',$data)->assertForbidden();
+        $this->assertDatabaseCount('device_results',0);
+        $this->assertSame($before,$rel->fresh()->package_tests);
+    }
+}

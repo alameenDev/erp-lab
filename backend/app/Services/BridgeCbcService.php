@@ -309,7 +309,7 @@ class BridgeCbcService
         return is_array($value) ? $value : [];
     }
 
-    private function hasValues(array $item): bool
+    public function hasValues(array $item): bool
     {
         if (($item['result'] ?? '') !== '' && ($item['result'] ?? null) !== null) {
             return true;
