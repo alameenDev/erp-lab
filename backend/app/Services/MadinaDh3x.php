@@ -37,6 +37,11 @@ final class MadinaDh3x
     private const DETAILS = ['02001','02002','02003','30525-0','09001','03001',
         '12001','12004','12002','12051','12052','12101','12102'];
 
+    public static function measurementNames(): array
+    {
+        return array_values(self::TESTS);
+    }
+
     public static function ownerId(): ?int
     {
         $id = config('madina.lab_id');

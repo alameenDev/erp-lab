@@ -627,6 +627,17 @@ Route::group(['middleware' => ['auth:sanctum', \App\Http\Middleware\RestrictAtte
     /**
      * Device Results Routes (user-facing)
      */
+    Route::prefix('lab-basket')->controller(\App\Http\Controllers\LabBasketController::class)
+        ->middleware('throttle:100,1,lab-basket')->group(function () {
+            Route::post('profile', 'profile');
+            Route::post('sync', 'sync');
+            Route::post('panel', 'panel');
+            Route::post('orders', 'orders');
+            Route::post('preview', 'preview');
+            Route::post('send', 'send');
+            Route::post('receipt', 'receipt');
+        });
+
     Route::get('device-results', [DeviceResultController::class, 'index']);
     Route::post('device-results/{id}/apply', [DeviceResultController::class, 'applyResult']);
     Route::post('device-results/{id}/match', [DeviceResultController::class, 'manualMatch']);

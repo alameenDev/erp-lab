@@ -14,11 +14,11 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // ASTM hashes and non-numeric result strings must retain their exact bytes.
         $middleware->trimStrings(except: [
-            fn (\Illuminate\Http\Request $request) => $request->is('api/device/bridge/results', 'api/device/fa50/batch', 'api/device/bc230/preview', 'api/device/bc230/batch')
+            fn (\Illuminate\Http\Request $request) => $request->is('api/device/bridge/results', 'api/device/fa50/batch', 'api/device/bc230/preview', 'api/device/bc230/batch', 'api/lab-basket/preview', 'api/lab-basket/send')
                 || ($request->is('api/device/results') && \App\Services\GenruiFa50::isFrame($request)),
         ]);
         $middleware->convertEmptyStringsToNull(except: [
-            fn (\Illuminate\Http\Request $request) => $request->is('api/device/bridge/results', 'api/device/fa50/batch', 'api/device/bc230/preview', 'api/device/bc230/batch')
+            fn (\Illuminate\Http\Request $request) => $request->is('api/device/bridge/results', 'api/device/fa50/batch', 'api/device/bc230/preview', 'api/device/bc230/batch', 'api/lab-basket/preview', 'api/lab-basket/send')
                 || ($request->is('api/device/results') && \App\Services\GenruiFa50::isFrame($request)),
         ]);
         $middleware->append([

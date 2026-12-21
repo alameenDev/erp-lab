@@ -58,9 +58,14 @@ final class Bc230Controller extends DeviceResultController
     public function orders(Request $request)
     {
         $device = $this->device($request);
+        return $this->reply($device, self::openOrders($request, $device->lab));
+    }
+
+    public static function openOrders(Request $request, \App\Models\User $lab): array
+    {
         $data = $request->validate(['barcode'=>['nullable','string','regex:/^[A-Za-z0-9_-]{1,50}$/D'],
             'q'=>'nullable|string|max:100','page'=>'sometimes|integer|min:1|max:10000']);
-        $tenant = app(AccountAccess::class)->tenantUserIds($device->lab);
+        $tenant = app(AccountAccess::class)->tenantUserIds($lab);
         $invoices = Invoice::whereIn('lab_id_fk', $tenant)->whereNotNull('barcode')->where('barcode','!=','')
             ->whereHas('patient', fn ($p) => $p->whereNull('patients.deleted_at')->whereIn('creator_id', $tenant)
                 ->whereHas('user', fn ($u) => $u->whereNull('users.deleted_at')))
@@ -84,7 +89,7 @@ final class Bc230Controller extends DeviceResultController
                 'patient_id'=>(int) $invoice->patient_id_fk,'patient_name'=>$invoice->patient->user->name,
                 'date'=>$invoice->created_at?->toDateString()];
         }
-        return $this->reply($device, ['orders'=>$rows,'has_more'=>$page->hasMorePages()]);
+        return ['orders'=>$rows,'has_more'=>$page->hasMorePages()];
     }
 
     private function stored(LabDevice $device, string $uuid, ?string $hash = null)
