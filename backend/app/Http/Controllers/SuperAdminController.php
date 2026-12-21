@@ -181,6 +181,14 @@ class SuperAdminController extends Controller
     {
         $this->assertAdmin();
 
+        if ($request->query('view') === 'copy-options') {
+            // Same eligibility as LabDataCopyController::assertIsLab, without billing data.
+            $options = User::where('role_id', 2)->orderBy('name')->orderBy('id')
+                ->toBase()->get(['id', 'name']);
+
+            return response()->json(['data' => $options]);
+        }
+
         $query = User::where('role_id', 2)
             ->with(['lab', 'subscription']);
 
@@ -189,6 +197,9 @@ class SuperAdminController extends Controller
             $query->where(function ($q) use ($search) {
                 $q->whereLike('name', "%{$search}%")
                     ->orWhereLike('email', "%{$search}%");
+                if (ctype_digit((string) $search)) {
+                    $q->orWhere('id', (int) $search);
+                }
             });
         }
 
@@ -199,13 +210,15 @@ class SuperAdminController extends Controller
             });
         }
 
+        $perPage = $request->boolean('show_all') ? max(1, (clone $query)->count()) : 25;
         $labs = $query->withCount([
             'subscription as has_subscription' => function ($q) {
                 $q->select(DB::raw('COUNT(*)'));
             },
         ])
             ->orderByDesc('created_at')
-            ->paginate(25);
+            ->orderByDesc('id')
+            ->paginate($perPage);
 
         // Add computed stats via subquery
         $labIds = $labs->pluck('id')->toArray();
