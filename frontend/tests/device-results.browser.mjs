@@ -117,6 +117,10 @@ try {
   const lab = page.locator('#device-lab');
   const model = page.locator('#bridge-model');
   await lab.selectOption('42');
+  await model.selectOption('bioline_bc230');
+  assert.equal(await page.locator('#cbc-code').count(), 0);
+  assert.equal(await page.evaluate(() => inboxFixture.store.record.connection_type), 'serial');
+  assert.equal(await page.evaluate(() => inboxFixture.store.record.connection_config.baud_rate), 115200);
   await model.selectOption('genrui_fa50');
   assert.equal(await page.locator('#cbc-code').count(), 0);
   assert.equal(await page.evaluate(() => inboxFixture.store.record.device_type), 'immunoassay');

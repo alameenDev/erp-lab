@@ -53,6 +53,7 @@ class LabDevice extends Model
     public static function bridgeProfiles(?int $madinaId = null): array
     {
         $profiles = [
+            ['id'=>\App\Services\BiolineBc230::ADAPTER, 'name'=>'Bioline BC 230 Plus', 'protocol'=>'USB · COM · 115200 8N1 · PID / Manual barcode'],
             ['id' => 'horiba_es60', 'name' => 'HORIBA ABX Micros ES60', 'protocol' => 'ASTM E1394-97 / TCP · Barcode O-2', 'port' => 4148],
             ['id' => 'dxh500', 'name' => 'Beckman Coulter DxH 500', 'protocol' => 'ASTM LIS2-A2', 'port' => 5001],
             ['id' => 'bm850', 'name' => 'Boule BM850 (Izmir)', 'protocol' => 'HL7 2.7 / MLLP · Barcode OBR-4', 'port' => 5600],

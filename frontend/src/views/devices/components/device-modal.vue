@@ -18,7 +18,15 @@ const changeLab = () => {
 };
 const selectedProfile = computed(() => profiles.value.find((p) => p.id === record.value.connection_config.bridge_adapter));
 const isFa50 = computed(() => selectedProfile.value?.id === 'genrui_fa50');
+const isBc230 = computed(() => selectedProfile.value?.id === 'bioline_bc230');
+const hasMapping = computed(() => isFa50.value || isBc230.value);
 const chooseProfile = () => {
+     if (isBc230.value) {
+          record.value.connection_type = 'serial';
+          record.value.device_type = 'chemistry';
+          Object.assign(record.value.connection_config, {baud_rate: 115200, port: null, ip: '', automatic_invoice_apply: false});
+          return;
+     }
      record.value.connection_type = "tcp";
      record.value.device_type = isFa50.value ? 'immunoassay' : 'hematology';
      record.value.connection_config.port = selectedProfile.value?.port;
@@ -104,18 +112,18 @@ const close = () => {
                                         <div>
                                              <label for="bridge-model" class="block text-sm font-medium text-gray-700 mb-1">Analyzer Model</label>
                                              <select id="bridge-model" v-model="record.connection_config.bridge_adapter" required @change="chooseProfile" class="w-full px-3 py-2 border border-gray-300 rounded-lg" dir="ltr">
-                                                  <option v-for="profile in profiles" :key="profile.id" :value="profile.id">{{ profile.name }}</option>
+                                                  <option v-for="profile in profiles" :disabled="!!record.id && (isBc230 !== (profile.id === 'bioline_bc230'))" :key="profile.id" :value="profile.id">{{ profile.name }}</option>
                                              </select>
                                              <p class="text-xs text-slate-500 mt-1" dir="ltr">{{ selectedProfile?.protocol }}</p>
                                         </div>
-                                        <p v-if="isFa50" class="text-sm bg-teal-50 text-teal-900 rounded-lg p-3 md:col-span-2">
+                                        <p v-if="hasMapping" class="text-sm bg-teal-50 text-teal-900 rounded-lg p-3 md:col-span-2">
                                              {{ lang === 'ar' ? 'احفظ الجهاز ثم اختر «ربط التحاليل». تصل النتائج إلى صندوق المراجعة قبل نقلها إلى مسودة الفاتورة.' : 'Save this device, then open Test mapping. Review results in the inbox before applying a draft.' }}
                                         </p>
                                         <div v-else>
                                              <label for="cbc-code" class="block text-sm font-medium text-gray-700 mb-1">CBC Interface Code</label>
                                              <input id="cbc-code" v-model="record.connection_config.cbc_interface_code" required maxlength="100" pattern="[A-Za-z0-9_.-]+" class="w-full px-3 py-2 border border-gray-300 rounded-lg" dir="ltr" />
                                         </div>
-                                        <div v-if="!isFa50">
+                                        <div v-if="!hasMapping">
                                              <label for="result-destination" class="block text-sm font-medium text-gray-700 mb-1">Result Handling</label>
                                              <select id="result-destination" v-model="record.connection_config.automatic_invoice_apply" class="w-full px-3 py-2 border border-gray-300 rounded-lg">
                                                   <option :value="true">Match barcode and fill invoice draft</option>
@@ -133,7 +141,7 @@ const close = () => {
                                    <!-- Device Type -->
                                    <div>
                                         <label class="block text-sm font-medium text-gray-700 mb-1">{{ t("device_type") || "Device Type" }}</label>
-                                        <select v-model="record.device_type" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                                        <select :disabled="isBc230" v-model="record.device_type" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
                                              <option value="">{{ t("select") }}</option>
                                              <option v-for="dt in deviceTypes" :key="dt.value" :value="dt.value">{{ dt.label }}</option>
                                         </select>
@@ -148,8 +156,8 @@ const close = () => {
                                    <!-- Connection Type -->
                                    <div>
                                         <label class="block text-sm font-medium text-gray-700 mb-1">{{ t("connection_type") || "Connection Type" }}</label>
-                                        <select v-model="record.connection_type" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
-                                             <option value="serial">Serial (RS-232)</option>
+                                        <select :disabled="isBc230" v-model="record.connection_type" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                                             <option value="serial">{{ isBc230 ? 'USB (Virtual COM)' : 'Serial (RS-232)' }}</option>
                                              <option value="tcp">TCP/IP</option>
                                         </select>
                                    </div>
@@ -159,11 +167,11 @@ const close = () => {
                                         <div class="grid grid-cols-2 gap-3">
                                              <div>
                                                   <label class="block text-sm font-medium text-gray-700 mb-1">COM Port</label>
-                                                  <input v-model="record.connection_config.com_port" type="text" placeholder="COM3" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500" />
+                                                  <input v-model="record.connection_config.com_port" type="text" :placeholder="isBc230 ? 'COM4' : 'COM3'" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500" />
                                              </div>
                                              <div>
                                                   <label class="block text-sm font-medium text-gray-700 mb-1">Baud Rate</label>
-                                                  <select v-model="record.connection_config.baud_rate" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                                                  <select :disabled="isBc230" v-model="record.connection_config.baud_rate" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
                                                        <option :value="9600">9600</option>
                                                        <option :value="19200">19200</option>
                                                        <option :value="38400">38400</option>

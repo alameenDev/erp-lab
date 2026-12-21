@@ -6,6 +6,7 @@ use App\Models\LabDevice;
 use App\Models\User;
 use App\Services\MadinaDh3x;
 use App\Services\GenruiFa50;
+use App\Services\BiolineBc230;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Arr;
@@ -46,7 +47,7 @@ class LabDeviceController extends Controller
             'connection_config.baud_rate' => 'nullable|integer|in:9600,19200,38400,57600,115200',
             'connection_config.ip' => 'nullable|ip',
             'connection_config.port' => 'nullable|integer|min:1|max:65535',
-            'connection_config.bridge_adapter' => 'sometimes|required|in:dxh500,np21h,bm850,horiba_es60,madina_dh3x,genrui_fa50',
+            'connection_config.bridge_adapter' => 'sometimes|required|in:dxh500,np21h,bm850,horiba_es60,madina_dh3x,genrui_fa50,bioline_bc230',
             'connection_config.cbc_interface_code' => 'sometimes|required|string|max:100|regex:/^[A-Za-z0-9_.-]+$/',
             'connection_config.automatic_invoice_apply' => 'sometimes|required|boolean',
         ];
@@ -58,7 +59,11 @@ class LabDeviceController extends Controller
             'com_port', 'baud_rate', 'ip', 'port', 'bridge_adapter',
             'cbc_interface_code', 'automatic_invoice_apply',
         ]));
-        if (($config['bridge_adapter'] ?? '') === GenruiFa50::ADAPTER) {
+        if (($config['bridge_adapter'] ?? '') === BiolineBc230::ADAPTER) {
+            $config['baud_rate'] = 115200;
+            unset($config['ip'], $config['port']);
+        }
+        if (in_array($config['bridge_adapter'] ?? '', [GenruiFa50::ADAPTER, BiolineBc230::ADAPTER], true)) {
             $config['automatic_invoice_apply'] = false;
             unset($config['cbc_interface_code']);
         }
@@ -131,6 +136,10 @@ class LabDeviceController extends Controller
         if (in_array($validated['connection_config']['bridge_adapter'] ?? '', [MadinaDh3x::ADAPTER, GenruiFa50::ADAPTER], true) && !MadinaDh3x::permits($labOwnerId)) {
             return response()->json(['message' => 'هذا الربط مخصص لمختبر المدينة الطبي الحديث فقط.'], 403);
         }
+        if (($validated['connection_config']['bridge_adapter'] ?? '') === BiolineBc230::ADAPTER) {
+            $validated['connection_type'] = 'serial';
+            $validated['device_type'] = 'chemistry';
+        }
         // Limit devices per lab (max 50)
         $existingCount = LabDevice::where('lab_id_fk', $labOwnerId)->count();
         if ($existingCount >= 50) {
@@ -185,6 +194,13 @@ class LabDeviceController extends Controller
         }
         if (in_array($validated['connection_config']['bridge_adapter'] ?? '', [MadinaDh3x::ADAPTER, GenruiFa50::ADAPTER], true) && !MadinaDh3x::permits($device->lab_id_fk)) {
             return response()->json(['message' => 'هذا الربط مخصص لمختبر المدينة الطبي الحديث فقط.'], 403);
+        }
+        $bc = $device->bridgeSettings()['adapter'] === BiolineBc230::ADAPTER;
+        $next = $validated['connection_config']['bridge_adapter'] ?? $device->bridgeSettings()['adapter'];
+        abort_if($bc !== ($next === BiolineBc230::ADAPTER), 422, 'Create a separate device for the BC 230 Plus.');
+        if ($bc) {
+            $validated['connection_type'] = 'serial';
+            $validated['device_type'] = 'chemistry';
         }
         $oldDevice = $device->toArray();
 

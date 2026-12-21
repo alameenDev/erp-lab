@@ -10,6 +10,7 @@ const url = '/devices/' + props.device.id + '/test-mappings';
 const toast = useToast();
 const ar = (localStorage.getItem('locale') || 'ar') === 'ar';
 const label = (arabic, english) => ar ? arabic : english;
+const model = ref('');
 const rows = ref([]), tests = ref([]), selected = ref(null), target = ref(null);
 const busy = ref(false), error = ref(''), query = ref(''), search = ref(''), pending = ref(false);
 const match = (values, term) => values.join(' ').toLowerCase().includes(term.trim().toLowerCase());
@@ -31,10 +32,11 @@ async function load() {
     error.value = '';
     try {
         const {data} = await $http.get(url);
+        model.value = data.model || 'Genrui FA50';
         rows.value = data.rows;
         tests.value = data.tests;
         const key = selected.value?.key || props.sourceKey;
-        select(rows.value.find(r => r.key === key) || rows.value[0]);
+        if (rows.value.length) select(rows.value.find(r => r.key === key) || rows.value[0]);
     } catch (e) {
         error.value = e.response?.data?.message || label('تعذر تحميل التحاليل', 'Unable to load tests');
     } finally { busy.value = false; }
@@ -62,7 +64,7 @@ onMounted(load);
         :header="label('ربط التحاليل', 'Test mapping') + ' · ' + device.name"
         :dir="ar ? 'rtl' : 'ltr'" :style="{width:'58rem',maxWidth:'96vw'}">
         <div class="flex items-center justify-between gap-2 pb-3 text-sm">
-            <bdi class="text-teal-800 font-semibold">Genrui FA50 · {{ linked }} / {{ rows.length }} {{ label('مربوط', 'mapped') }}</bdi>
+            <bdi class="text-teal-800 font-semibold">{{ model }} · {{ linked }} / {{ rows.length }} {{ label('مربوط', 'mapped') }}</bdi>
             <button class="text-blue-700 underline" :disabled="busy" @click="load">{{ label('تحديث القائمة', 'Refresh list') }}</button>
         </div>
         <p v-if="error" role="alert" class="p-3 mb-3 bg-red-50 text-red-800 rounded-lg">{{ error }}</p>
