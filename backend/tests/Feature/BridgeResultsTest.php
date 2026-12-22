@@ -305,6 +305,9 @@ class BridgeResultsTest extends TestCase
                 ->assertJsonPath('histogram_count', $count)->json('id');
             $saved = DeviceResult::findOrFail($id);
             $this->assertNotEmpty($saved->instrument_metadata['warnings']);
+            if (str_contains($message, '13001^')) {
+                $this->assertStringContainsString('13001=T', implode(' ', $saved->instrument_metadata['warnings']));
+            }
             $this->assertFalse(app(\App\Services\BridgeCbcService::class)->apply($saved, true)['applied']);
             $this->assertNull($rel->fresh()->sub_tests);
         }

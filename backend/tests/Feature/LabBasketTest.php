@@ -91,6 +91,23 @@ final class LabBasketTest extends TestCase
         $this->postJson(self::API.'preview',$data)->assertStatus(409);
     }
 
+    public function test_dh3x_extra_fields_locate_the_hold_without_disclosing_payload_or_writing_partial_results(): void
+    {
+        [$data,$rel]=$this->setupBasket();
+        $before=$rel->package_tests;
+        $position=substr_count($data['items'][2]['raw'], "\rOBX|")+1;
+        $data['items'][2]['raw'].="OBX|99|IS|14101^PLT Clump?^99MRC||T||||||F\r"
+            ."OBX|100|ST|private-code^private-name^99MRC||private-text||||||F\r"
+            ."OBX|101|IS|19999^unknown^99MRC||F||||||F\r";
+        $message=$this->postJson(self::API.'preview',$data)->assertUnprocessable()->json('message');
+        $this->assertStringContainsString("OBX#{$position}:14101=T",$message);
+        $this->assertStringContainsString('OBX#'.($position+1).':?',$message);
+        $this->assertStringContainsString('19999=F',$message);
+        $this->assertStringNotContainsString('private-',$message);
+        $this->assertDatabaseCount('device_results',0);
+        $this->assertSame($before,$rel->fresh()->package_tests);
+    }
+
     public function test_operator_review_identity_and_all_or_nothing(): void
     {
         [$data,$rel,$invoice,$lab]=$this->setupBasket();
