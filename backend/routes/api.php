@@ -585,6 +585,9 @@ Route::group(['middleware' => ['auth:sanctum', \App\Http\Middleware\RestrictAtte
     Route::get('super-admin/lab-comparison', [SuperAdminController::class, 'labComparison']);
     Route::get('super-admin/revenue-trend', [SuperAdminController::class, 'revenueTrend']);
     Route::get('super-admin/lab-detail/{labId}', [SuperAdminController::class, 'labDetail']);
+    Route::put('super-admin/labs/{lab}/hybrid', [\App\Http\Controllers\HybridController::class,'toggle']);
+    Route::post('hybrid/bootstrap', [\App\Http\Controllers\HybridController::class,'bootstrap'])->middleware('throttle:10,1');
+    Route::post('hybrid/push', [\App\Http\Controllers\HybridController::class,'push'])->middleware('throttle:60,1');
     Route::get('super-admin/labs', [SuperAdminController::class, 'labsList']);
     Route::get('super-admin/activity-log', [SuperAdminController::class, 'activityLog']);
     Route::get('super-admin/patients', [SuperAdminController::class, 'patientsList']);

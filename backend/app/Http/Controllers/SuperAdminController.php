@@ -222,7 +222,9 @@ class SuperAdminController extends Controller
             ->get()
             ->keyBy('lab_id_fk');
 
-        $labsData = $labs->getCollection()->map(function ($lab) use ($invoiceStats) {
+        $hybrid = DB::table('hybrid_labs')->whereIn('lab_id',$labIds)->where('enabled',true)->pluck('lab_id')->flip();
+        $labsData = $labs->getCollection()->map(function ($lab) use ($invoiceStats,$hybrid) {
+            $lab->hybrid_enabled = $hybrid->has($lab->id);
             $stats = $invoiceStats[$lab->id] ?? null;
             $lab->invoice_count = $stats?->invoice_count ?? 0;
             $lab->total_revenue = $stats?->total_revenue ?? 0;
