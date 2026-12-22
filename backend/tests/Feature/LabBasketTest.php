@@ -180,4 +180,31 @@ final class LabBasketTest extends TestCase
         $this->getJson($api.'inbox')->assertForbidden();
         $this->ingest($row,403);
     }
+
+    public function test_only_same_fa50_order_can_offer_related_results_and_pending_order_is_fifo(): void
+    {
+        [$body,$rel,$invoice,$lab]=$this->setupBasket();
+        $api=self::MANUAL;
+        $this->putJson($api.'settings',['enabled'=>true])->assertOk();
+        $tsh=$body['items'][1];
+        $tsh['raw']=str_replace('|TSH|202612','||202612',$tsh['raw'])."OBX|2|NM||T3|1.9|mIU/L|0-0|N|||F\r";
+        $other=array_replace($tsh,['name'=>'T3','value'=>'1.9','reference_range'=>'','client_id'=>str_repeat('c',64)]);
+        $this->ingest($tsh)->assertJsonPath('receipts.0.held',false);
+        $this->ingest($other)->assertJsonPath('receipts.0.held',false);
+        $again=array_replace($tsh,['value'=>'4.8','raw'=>str_replace('2.5','4.8',$tsh['raw']),'client_id'=>str_repeat('d',64)]);
+        $this->ingest($again)->assertJsonPath('receipts.0.held',false);
+        $list=$this->getJson($api.'inbox')->assertOk()->json('rows');
+        $this->assertNotEmpty($list[0]['related']);
+        $this->assertSame($list[0]['related'],$list[1]['related']);
+        $this->assertNotSame($list[0]['related'],$list[2]['related']);
+        $pending=$this->postJson($api.'options',$body)->assertOk()->json('rows');
+        $this->assertSame(['2.5','4.8'],array_column($pending,'value'));
+        $body['items']=[$pending[1]];
+        $body['confirmed']=true;
+        $this->postJson($api.'apply',$body)->assertOk();
+        $this->assertSame('4.8',$rel->fresh()->package_tests[1]['result']);
+        $body['items']=[$pending[0]];
+        $this->postJson($api.'apply',$body)->assertStatus(422);
+        $this->assertDatabaseHas('manual_device_readings',['id'=>$pending[0]['id'],'invoice_id'=>null]);
+    }
 }

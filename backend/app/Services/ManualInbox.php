@@ -25,8 +25,7 @@ final class ManualInbox
 
     public static function requireLegacy(LabDevice $device): void
     {
-        abort_if(in_array($device->bridgeSettings()['adapter'],self::MODELS,true)
-            && self::enabled($device->lab_id_fk),409,'Manual selection enabled. Use Manual Relay.');
+        abort_if(self::enabled($device->lab_id_fk) && in_array($device->bridgeSettings()['adapter'],self::MODELS,true),409,'Manual selection enabled. Use Manual Relay.');
     }
 
     public static function readings(int $lab)

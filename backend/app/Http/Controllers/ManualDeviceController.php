@@ -79,7 +79,7 @@ final class ManualDeviceController extends DeviceResultController
         abort_unless((int)$data['device_id']===$source->id,403);
         return DB::transaction(function () use ($data,$lab,$source) {
             abort_unless(Inbox::enabled($lab,true),409,'Manual selection disabled.');
-            $d = LabDevice::where('lab_id_fk',$lab)->lockForUpdate()->findOrFail($source->id);
+            $d = LabDevice::with('lab')->where('lab_id_fk',$lab)->lockForUpdate()->findOrFail($source->id);
             abort_unless(hash_equals($d->api_token,$source->api_token),401);
             $this->checkDevice($d,$data['adapter']);
             $receipts = [];
@@ -118,7 +118,7 @@ final class ManualDeviceController extends DeviceResultController
     {
         $lab = $this->staff($r,'devices view');
         $devices = [];
-        foreach (LabDevice::where('lab_id_fk',$lab)->get() as $d) {
+        foreach (LabDevice::with('lab')->where('lab_id_fk',$lab)->get() as $d) {
             $kind = $d->bridgeSettings()['adapter'];
             if (!in_array($kind,Inbox::MODELS,true)) continue;
             $panel = $kind===DH::ADAPTER;
@@ -153,7 +153,7 @@ final class ManualDeviceController extends DeviceResultController
         $in = $r->validate(['device_id'=>'required|integer','key'=>'required|string|size:64',
             'previous_id'=>'present|nullable|integer','test_id'=>'present|nullable|integer|min:1']);
         return DB::transaction(function () use ($in,$lab,$r) {
-            $d = LabDevice::where('lab_id_fk',$lab)->lockForUpdate()->findOrFail($in['device_id']);
+            $d = LabDevice::with('lab')->where('lab_id_fk',$lab)->lockForUpdate()->findOrFail($in['device_id']);
             $kind = $d->bridgeSettings()['adapter'];
             $this->checkDevice($d,$kind);
             $m = Mapping::where('device_id',$d->id)->where('source_key',$in['key'])->lockForUpdate()->firstOrFail();
@@ -191,7 +191,7 @@ final class ManualDeviceController extends DeviceResultController
         if (!Inbox::enabled($lab)) return $this->reply(['enabled'=>false]);
         $in = $this->identity($request);
         return DB::transaction(function () use ($lab,$in) {
-            $devices = LabDevice::where('lab_id_fk',$lab)->get()->keyBy('id')
+            $devices = LabDevice::with('lab')->where('lab_id_fk',$lab)->get()->keyBy('id')
                 ->filter(fn($d)=>in_array($d->bridgeSettings()['adapter'],Inbox::MODELS,true));
             if ($devices->isEmpty()) return $this->reply(['enabled'=>true,'rows'=>[]]);
             $invoice = BC::invoice($devices->first(),$in['barcode'],$in['invoice_id'],$in['patient_id']);
@@ -235,7 +235,7 @@ final class ManualDeviceController extends DeviceResultController
             $chosen = collect($in['items'])->keyBy('id');
             $rows = Inbox::readings($lab)->whereIn('id',$chosen->keys()->all())->orderBy('id')->lockForUpdate()->get();
             abort_unless($rows->count()===$chosen->count(),409,'الاختيار غير متاح.');
-            $devices = LabDevice::where('lab_id_fk',$lab)->whereIn('id',$rows->pluck('device_id')->all())
+            $devices = LabDevice::with('lab')->where('lab_id_fk',$lab)->whereIn('id',$rows->pluck('device_id')->all())
                 ->orderBy('id')->lockForUpdate()->get()->keyBy('id')->all();
             $items = [];
             foreach ($rows as $row) {
