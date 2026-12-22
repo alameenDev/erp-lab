@@ -115,4 +115,96 @@ final class LabBasketTest extends TestCase
         $this->assertDatabaseCount('device_results',0);
         $this->assertSame($before,$rel->fresh()->package_tests);
     }
+
+    private const MANUAL = '/api/manual-results/';
+
+    private function ingest(array $row, int $http=200)
+    {
+        $device = LabDevice::findOrFail($row['device_id']);
+        return $this->postJson('/api/device/manual-results',[
+            'lab_id'=>$device->lab_id_fk,'device_id'=>$device->id,'adapter'=>$row['adapter'],'items'=>[$row],
+        ],['X-Device-Token'=>$device->api_token])->assertStatus($http);
+    }
+
+    public function test_manual_queue_is_opt_in_atomic_and_preserves_panel_and_originals(): void
+    {
+        [$body,$rel,$invoice,$lab]=$this->setupBasket();
+        $api=self::MANUAL;
+        $this->getJson($api.'profile')->assertJsonPath('enabled',false);
+        $this->ingest($body['items'][0],409);
+        $this->putJson($api.'settings',['enabled'=>true])->assertOk();
+        $this->postJson(self::API.'preview',$body)->assertStatus(409);
+        foreach ($body['items'] as $row) {
+            $receipt=$this->ingest($row)->assertJsonPath('receipts.0.held',false)->json();
+            $this->ingest($row)->assertExactJson($receipt);
+        }
+        $this->assertDatabaseCount('manual_device_readings',3);
+        $this->assertDatabaseCount('device_results',0);
+        $rows=$this->postJson($api.'options',$body)->assertOk()->assertJsonCount(3,'rows')->json('rows');
+        $this->assertSame(['0.00','2.5','21'],array_column($rows,'value'));
+        $this->assertArrayNotHasKey('payload',$rows[0]);
+        $body['items']=$rows;
+        $this->postJson($api.'apply',$body)->assertStatus(422);
+        $body['confirmed']=true;
+        $wrong=$body;
+        $wrong['items'][1]['value']='999';
+        $this->postJson($api.'apply',$wrong)->assertStatus(409);
+        $this->assertDatabaseCount('device_results',0);
+        $this->postJson($api.'apply',$body)->assertOk()->assertJsonPath('applied',3);
+        $this->postJson($api.'apply',$body)->assertStatus(409);
+        $this->postJson($api.'options',$body)->assertOk()->assertJsonCount(0,'rows');
+        $this->assertDatabaseHas('manual_device_readings',['invoice_id'=>$invoice->id,'applied_by'=>$lab->id,'operator'=>$lab->name]);
+        $this->assertCount(3,$rel->fresh()->package_tests[2]['content']['dh3x_histograms']);
+        $this->assertSame('0.00',$rel->fresh()->package_tests[0]['result']);
+        $this->postJson('/api/invoices/update-result',['id'=>$invoice->id,'manual_version'=>0])->assertStatus(409);
+    }
+
+    public function test_manual_mapping_reclassifies_unassigned_readings_and_rechecks_scope(): void
+    {
+        [$body,$rel,$invoice,$lab]=$this->setupBasket();
+        $api=self::MANUAL;
+        $this->putJson($api.'settings',['enabled'=>true])->assertOk();
+        $row=$body['items'][1];
+        $row['raw']=str_replace('|S1||001|','||||',$row['raw']);
+        $row['sample']='';
+        $this->ingest($row)->assertJsonPath('receipts.0.held',false);
+        $key=\App\Models\DeviceTestMapping::keyFor('TSH','mIU/L');
+        $map=['key'=>$key,'device_id'=>$row['device_id'],'previous_id'=>$row['test_id'],'test_id'=>null];
+        $this->putJson($api.'mapping',$map)->assertOk();
+        $this->getJson($api.'inbox')->assertOk()->assertJsonPath('rows.0.status','Unmapped');
+        $this->postJson($api.'options',$body)->assertJsonCount(0,'rows');
+        $this->putJson($api.'mapping',array_replace($map,['previous_id'=>null,'test_id'=>$row['test_id']]))->assertOk();
+        $this->postJson($api.'options',$body)->assertJsonCount(1,'rows');
+        config(['madina.lab_id'=>$lab->id+1]);
+        $this->getJson($api.'profile')->assertJsonPath('available',false);
+        $this->getJson($api.'inbox')->assertForbidden();
+        $this->ingest($row,403);
+    }
+
+    public function test_only_same_fa50_order_can_offer_related_results_and_pending_order_is_fifo(): void
+    {
+        [$body,$rel,$invoice,$lab]=$this->setupBasket();
+        $api=self::MANUAL;
+        $this->putJson($api.'settings',['enabled'=>true])->assertOk();
+        $tsh=$body['items'][1];
+        $tsh['raw']=str_replace('|TSH|202612','||202612',$tsh['raw'])."OBX|2|NM||T3|1.9|mIU/L|0-0|N|||F\r";
+        $other=array_replace($tsh,['name'=>'T3','value'=>'1.9','reference_range'=>'','client_id'=>str_repeat('c',64)]);
+        $this->ingest($tsh)->assertJsonPath('receipts.0.held',false);
+        $this->ingest($other)->assertJsonPath('receipts.0.held',false);
+        $again=array_replace($tsh,['value'=>'4.8','raw'=>str_replace('2.5','4.8',$tsh['raw']),'client_id'=>str_repeat('d',64)]);
+        $this->ingest($again)->assertJsonPath('receipts.0.held',false);
+        $list=$this->getJson($api.'inbox')->assertOk()->json('rows');
+        $this->assertNotEmpty($list[0]['related']);
+        $this->assertSame($list[0]['related'],$list[1]['related']);
+        $this->assertNotSame($list[0]['related'],$list[2]['related']);
+        $pending=$this->postJson($api.'options',$body)->assertOk()->json('rows');
+        $this->assertSame(['2.5','4.8'],array_column($pending,'value'));
+        $body['items']=[$pending[1]];
+        $body['confirmed']=true;
+        $this->postJson($api.'apply',$body)->assertOk();
+        $this->assertSame('4.8',$rel->fresh()->package_tests[1]['result']);
+        $body['items']=[$pending[0]];
+        $this->postJson($api.'apply',$body)->assertStatus(422);
+        $this->assertDatabaseHas('manual_device_readings',['id'=>$pending[0]['id'],'invoice_id'=>null]);
+    }
 }

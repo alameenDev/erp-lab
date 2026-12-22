@@ -132,6 +132,8 @@ Route::get('antibiotics/download-template', [AntibioticsController::class, 'down
 
 Route::post('attendance/login',[\App\Http\Controllers\AttendanceStaffController::class,'login'])->middleware('throttle:10,1,attendance-login');
 
+Route::post('device/manual-results', [\App\Http\Controllers\ManualDeviceController::class, 'receive'])
+    ->middleware('throttle:120,1,manual-relay');
 Route::post('device/bridge/heartbeat', [\App\Http\Controllers\BridgeResultController::class, 'check'])
     ->middleware('throttle:120,1');
 Route::post('device/bridge/results', [\App\Http\Controllers\BridgeResultController::class, 'receive'])
@@ -627,6 +629,16 @@ Route::group(['middleware' => ['auth:sanctum', \App\Http\Middleware\RestrictAtte
     /**
      * Device Results Routes (user-facing)
      */
+    Route::prefix('manual-results')->controller(\App\Http\Controllers\ManualDeviceController::class)
+        ->middleware('throttle:100,1,manual-inbox')->group(function () {
+            Route::get('profile', 'profile');
+            Route::put('settings', 'settings');
+            Route::get('inbox', 'inbox');
+            Route::put('mapping', 'mapping');
+            Route::post('options', 'options');
+            Route::post('apply', 'apply');
+        });
+
     Route::prefix('lab-basket')->controller(\App\Http\Controllers\LabBasketController::class)
         ->middleware('throttle:100,1,lab-basket')->group(function () {
             Route::post('profile', 'profile');

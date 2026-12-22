@@ -168,6 +168,7 @@ final class LabBasketController extends Controller
             abort_if($ids->count()>3,422,'Too many analyzers.');
             $devices = [];
             foreach ($ids as $id) $devices[$id] = $this->device($request,$owner,$id);
+            \App\Services\ManualInbox::requireLegacy(reset($devices));
             $uuid = $input['submission_id'];
             $hash = hash('sha256',json_encode($input,JSON_THROW_ON_ERROR));
             if ($save && ($receipt=$this->stored($owner,$uuid,$hash))) return $receipt;

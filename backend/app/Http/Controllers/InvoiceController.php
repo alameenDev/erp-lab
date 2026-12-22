@@ -2077,6 +2077,9 @@ class InvoiceController extends Controller
 
     public function show(Request $request, $id)
     {
+        $manualLab = app(\App\Services\AccountAccess::class)->tenantId($request->user());
+        $manualVersion = \App\Services\ManualInbox::available($manualLab)
+            ? \App\Services\ManualInbox::readings($manualLab)->where('invoice_id',$id)->count() : null;
         $invoice = Invoice::with($this->invoiceRelations())->findOrFail($id);
 
         $authUser = Auth::user();
@@ -2089,6 +2092,7 @@ class InvoiceController extends Controller
 
         $invoiceJson = $this->transformInvoice($invoice);
 
+        if ($manualVersion !== null) $invoiceJson['manual_version'] = $manualVersion;
         // Only the private invoice editor needs this register-owned value.
         if ($request->boolean('for_edit')) {
             abort_unless($authUser->can('invoices edit'), 403);
@@ -2378,6 +2382,11 @@ class InvoiceController extends Controller
             $invoiceOwner = User::findOrFail($invoice->lab_id_fk);
             abort_unless((int) $user->role_id === 1 || $inventoryOwner->labId($user) === $inventoryOwner->labId($invoiceOwner), 403);
 
+            $lab = $inventoryOwner->labId($invoiceOwner);
+            if (\App\Services\ManualInbox::available($lab)) {
+                $version = \App\Services\ManualInbox::readings($lab)->where('invoice_id',$invoice->id)->count();
+                abort_if($version !== (int)$request->input('manual_version',0),409,'تم ربط نتائج جديدة. أعد فتح الفاتورة قبل الحفظ.');
+            }
             $cbc = app(\App\Services\BridgeCbcService::class);
             $tests = $cbc->prepareEditedTests($tests, $invoice);
             $packages = $cbc->prepareEditedTests($packages, $invoice);

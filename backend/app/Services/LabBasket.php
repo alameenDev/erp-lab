@@ -16,7 +16,7 @@ final class LabBasket
         return $tests->first();
     }
 
-    private function panel(LabDevice $device, array $item, array $targets): array
+    public static function parsePanel(array $item, bool $manual = false): array
     {
         abort_unless(DH::supportsPng(),503,'PHP GD/PNG is required for CBC.');
         $raw = $item['raw'];
@@ -32,11 +32,18 @@ final class LabBasket
                 'flags'=>$p[8],'reference_range'=>$p[7],'result_status'=>$p[11],'research_only'=>false];
         }
         try {
-            $verified = DH::verify(['raw_message'=>$raw,'specimen_barcode'=>$sample,'parsed_results'=>$rows]);
+            $verified = DH::verify(['raw_message'=>$raw,'specimen_barcode'=>$sample,'parsed_results'=>$rows], $manual);
         } catch (\InvalidArgumentException $e) {
             abort(422,$e->getMessage());
         }
         $meta = $verified['instrument_metadata'];
+        return compact('meta','sample','rows');
+    }
+
+    private function panel(LabDevice $device, array $item, array $targets, bool $manual): array
+    {
+        $raw = $item['raw'];
+        ['meta'=>$meta,'sample'=>$sample,'rows'=>$rows] = self::parsePanel($item,$manual);
         abort_if($meta['dh3x_hold'],422,'DH3x: '.implode(' ',$meta['warnings']));
         $delivery = hash('sha256',$raw);
         abort_unless(hash_equals($meta['dh3x_identity'],$item['client_id']),422,'CBC changed.');
@@ -71,9 +78,9 @@ final class LabBasket
         return compact('rows','meta','sample','delivery','test');
     }
 
-    private function hormone(LabDevice $device, array $item): array
+    private function hormone(LabDevice $device, array $item, bool $manual): array
     {
-        $source = app(FA::class)->basketReading($item['raw'], ['test_name'=>$item['name']]+$item);
+        $source = app(FA::class)->basketReading($item['raw'], ['test_name'=>$item['name']]+$item,$manual);
         $row = $source['row'];
         $unit = trim($row['unit']);
         $test = Mapping::catalog($device)->lockForUpdate()->find($item['test_id']);
@@ -89,7 +96,7 @@ final class LabBasket
             'delivery'=>$source['delivery'],'test'=>$test];
     }
 
-    public function prepare(Invoice $invoice,array $devices,array $input): array
+    public function prepare(Invoice $invoice,array $devices,array $input,bool $manual = false): array
     {
         $targets = BC::targets($invoice);
         $samples = $selection = $types = [];
@@ -101,8 +108,8 @@ final class LabBasket
             $types[$kind] = $device->id;
             $entry = match ($kind) {
                 BC::ADAPTER=>$this->chemistry($device,$item),
-                FA::ADAPTER=>$this->hormone($device,$item),
-                DH::ADAPTER=>$this->panel($device,$item,$targets),
+                FA::ADAPTER=>$this->hormone($device,$item,$manual),
+                DH::ADAPTER=>$this->panel($device,$item,$targets,$manual),
             };
             $sample = $entry['sample'];
             abort_if($sample!==$item['sample'] || ($samples[$kind] ?? $sample)!==$sample,
