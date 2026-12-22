@@ -1,0 +1,14 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Digital Lab | Hybrid</title><link rel="stylesheet" href="/style.css">
+<header><strong dir="ltr">Digital Lab <b>Hybrid</b></strong><span id="lab">محطة محلية · تجريبي</span><button id="renew">تحديث البيانات</button></header>
+<main><p id="feedback" role="alert"></p>
+<form id="login" hidden><h2>تفعيل محطة المختبر</h2><p>الاتصال الأول يحتاج الإنترنت. استخدم حساباً مخصصاً لهذا المختبر على Windows.</p>
+<label>رابط المختبر<input id="url" type="url" dir="ltr" required placeholder="https://…"></label><label>البريد الإلكتروني<input id="mail" type="email" dir="ltr" required></label><label>كلمة المرور<input id="password" type="password" required></label><button class="primary">دخول وتنزيل البيانات</button><button type="button" id="back">رجوع</button></form>
+<div id="work" hidden><section class="bar"><div><strong id="counts"></strong><p id="status"></p></div><button id="sync">مزامنة الآن</button></section>
+<div class="split"><form id="visit"><h2>فاتورة محلية جديدة</h2><label>البحث بالاسم أو كود المريض<input type="search" id="search" autocomplete="off"></label>
+<select id="patient" aria-label="المريض"></select>
+<div id="fresh"><label>اسم المريض الكامل<input id="name" maxlength="120"></label><div class="grid"><label>اللقب<select id="title"></select></label><label>الجنس<select id="gender"></select></label><label>العمر<input id="age" type="number" min="0" max="50000"></label><label>الوحدة<select id="ageUnit"></select></label></div></div>
+<h3>التحاليل الرقمية المفردة</h3><input id="find" type="search" placeholder="بحث عن تحليل"><div id="catalog"></div><div id="lines"></div>
+<div class="grid"><label>المدفوع<input required id="paid" type="number" value="0" min="0"></label><label>طريقة الدفع<select id="method"></select></label></div>
+<p id="total"></p><p>النتائج اختيارية وتصل كمسودة للمراجعة. بعد الحفظ تبدأ المزامنة تلقائياً.</p><button class="primary">مراجعة وحفظ</button></form>
+<section><h2>سجل المحطة</h2><p>تظهر العمليات المعلّقة أولاً، ثم آخر الفواتير المؤكدة، بحد ١٠٠ بطاقة.</p><div id="history"></div></section></div></div>
+<section id="paper" hidden></section></main><script src="/station.js"></script></html>

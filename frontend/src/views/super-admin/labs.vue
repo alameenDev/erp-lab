@@ -6,6 +6,20 @@ import { t, formatNum as commaFormat } from "@/utils/helper";
 import SubscriptionRenewalModal from "./components/subscription-renewal-modal.vue";
 import LabDetailModal from "./components/lab-detail-modal.vue";
 
+import { $http } from "@/plugins/axios";
+const changing = ref(null);
+async function toggleHybrid(lab) {
+     if (changing.value || !window.confirm((lab.hybrid_enabled ? 'إيقاف' : 'تفعيل') + ' وضع Hybrid التجريبي للمختبر ' + lab.name + '؟ عند الإيقاف تتوقف المزامنة وقد يستمر العمل المحلي حتى انتهاء صلاحية اليوم.')) return;
+     changing.value = lab.id;
+     try {
+          const { data } = await $http.put('/super-admin/labs/' + lab.id + '/hybrid', { enabled: !lab.hybrid_enabled });
+          lab.hybrid_enabled = data.enabled;
+     } catch {
+          window.alert('تعذّر تغيير وضع التشغيل. حدّث الصفحة وتأكد من الحالة.');
+     } finally {
+          changing.value = null;
+     }
+}
 const store = useSuperAdminStore();
 const { labs, labsPagination } = storeToRefs(store);
 
@@ -131,7 +145,11 @@ onMounted(loadLabs);
                          <tbody class="divide-y divide-gray-50">
                               <tr v-for="(lab, i) in labs" :key="lab.id" class="hover:bg-gray-50/50">
                                    <td class="px-4 py-3 text-gray-500">{{ (labsPagination.current_page - 1) * labsPagination.per_page + i + 1 }}</td>
-                                   <td class="px-4 py-3 font-medium text-gray-900">{{ lab.name }}</td>
+                                   <td class="px-4 py-3 font-medium text-gray-900">{{ lab.name }}
+                                        <button type="button" :disabled="!!changing" @click="toggleHybrid(lab)" class="block rounded-lg mt-2 py-1 px-2 text-xs font-semibold" :class="lab.hybrid_enabled ? 'bg-teal-50 text-teal-800' : 'bg-gray-100 text-gray-700'">
+                                             {{ changing === lab.id ? '…' : lab.hybrid_enabled ? 'Hybrid · تجريبي' : 'Online' }}
+                                        </button>
+                                   </td>
                                    <td class="px-4 py-3 text-gray-600">{{ lab.email }}</td>
                                    <td class="px-4 py-3 text-gray-600">{{ lab.phone_number }}</td>
                                    <td class="px-4 py-3">
