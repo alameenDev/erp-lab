@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Digital Lab · Manual Relay</title><link rel="stylesheet" href="ui.css">
+<header><div><small>Digital Lab / Manual Relay · 1.0</small><h1>مركز المدينة الطبي الحديث</h1></div><button id="exit">إغلاق البرنامج</button></header>
+<p>تُحفظ الرسائل محلياً أولاً. تأكيد الموقع يعني الاستلام فقط. اختر النتائج وراجعها داخل فاتورة المريض في Digital Lab.</p>
+<div id="error" role="alert"></div><main></main>
+<template>
+<article>
+<h2 dir="ltr"></h2><b class="summary"></b>
+<dl></dl>
+<p class="upload"></p><p class="failure"></p>
+<details class="config"><summary>إعدادات الجهاز والموقع</summary>
+<form autocomplete="off">
+<label>رابط Digital Lab<input name="url" type="url" placeholder="https://…" required></label>
+<label>Lab ID<input name="lab_id" required pattern="[1-9][0-9]*"></label>
+<label>Device ID<input name="device_id" required pattern="[1-9][0-9]*"></label>
+<label>Device API Token<input name="token" type="password" autocomplete="new-password" placeholder="••••••••"></label>
+<section></section>
+</form></details>
+<nav><button class="start">تحقق وتشغيل</button><button class="test">فحص الاستلام</button><button class="stop">إيقاف</button></nav>
+<p class="check"></p>
+<details><summary>سجل الاتصال</summary><pre></pre></details>
+</article>
+</template><script src="app.js"></script></html>

@@ -1778,6 +1778,7 @@ const openPatientHistory = async () => {
 
 const invoiceEditOpening = ref(false);
 const openInvoiceEdit = async () => {
+  if (deviceDraft.value.length) return manual.show();
   const iid = updateResultRecord.value?.id || route.params.id;
   if (!iid || invoiceEditOpening.value) return;
   invoiceEditOpening.value = true;
@@ -2494,6 +2495,7 @@ const applySubTestDefaults = (record) => {
 };
 
 const goBack = () => {
+  if (deviceDraft.value.length && !window.confirm("مغادرة الصفحة وإلغاء الاختيارات غير المحفوظة؟")) return;
   router.push("/medical_reports");
 };
 
@@ -2620,6 +2622,7 @@ watch(allTabTests, (list) => {
 // =============== Print / Download / WhatsApp actions (mirrors medical_reports/index.vue) ===============
 
 const openReportActions = async () => {
+  if (deviceDraft.value.length) return manual.show();
   const id = updateResultRecord.value?.id || route.params.id;
   if (!id || reportActionBusy.value) return;
   reportActionBusy.value = true;

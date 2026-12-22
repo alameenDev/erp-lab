@@ -122,7 +122,7 @@ final class LabBasketTest extends TestCase
     {
         $device = LabDevice::findOrFail($row['device_id']);
         return $this->postJson('/api/device/manual-results',[
-            'device_id'=>$device->id,'adapter'=>$row['adapter'],'items'=>[$row],
+            'lab_id'=>$device->lab_id_fk,'device_id'=>$device->id,'adapter'=>$row['adapter'],'items'=>[$row],
         ],['X-Device-Token'=>$device->api_token])->assertStatus($http);
     }
 

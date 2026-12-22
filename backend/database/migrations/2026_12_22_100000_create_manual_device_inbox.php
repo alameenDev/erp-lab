@@ -40,6 +40,7 @@ return new class extends Migration
             $t->unique(['lab_id','device_id','delivery'],'manual_delivery');
             $t->index(['lab_id','applied_at','received_at','id'],'manual_fifo');
             $t->index(['lab_id','invoice_id']);
+            $t->index(['lab_id','related']);
         });
     }
 

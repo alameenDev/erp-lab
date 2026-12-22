@@ -65,7 +65,7 @@ final class ManualDeviceController extends DeviceResultController
         $lab = $this->tenant($source->lab_id_fk);
         abort_if(strlen($request->getContent())>1500000,413);
         $data = $request->validate([
-            'device_id'=>'required|integer','adapter'=>'required|string|max:40',
+            'lab_id'=>'required|integer','device_id'=>'required|integer','adapter'=>'required|string|max:40',
             'items'=>'present|array|list|max:40',
             'items.*.client_id'=>'required|distinct|string|regex:/^[a-f0-9]{64}$/D',
             'items.*.raw'=>'required|string|max:65535','items.*.sample'=>'present|string|max:255',
@@ -76,7 +76,7 @@ final class ManualDeviceController extends DeviceResultController
             'items.*.occurrence'=>'sometimes|integer|min:1|max:500000','items.*.line'=>'sometimes|integer|min:2',
             'items.*.checksum_verified'=>'sometimes|boolean',
         ]);
-        abort_unless((int)$data['device_id']===$source->id,403);
+        abort_unless((int)$data['lab_id']===$lab && (int)$data['device_id']===$source->id,403);
         return DB::transaction(function () use ($data,$lab,$source) {
             abort_unless(Inbox::enabled($lab,true),409,'Manual selection disabled.');
             $d = LabDevice::with('lab')->where('lab_id_fk',$lab)->lockForUpdate()->findOrFail($source->id);
@@ -207,6 +207,11 @@ final class ManualDeviceController extends DeviceResultController
             $q = $this->entries($lab)->whereNull('r.applied_at')->whereNull('r.hold')
                 ->whereIn('r.device_id',$devices->keys()->all());
             $unmapped = (clone $q)->whereNull('m.test_id')->exists();
+            // Once a trusted order has been used, its remaining assays belong to that invoice.
+            $q->whereNotExists(function ($other) use ($lab,$invoice) {
+                $other->selectRaw('1')->from('manual_device_readings as o')->where('o.lab_id',$lab)
+                    ->whereColumn('o.related','r.related')->where('o.invoice_id','!=',$invoice->id);
+            });
             $rows = [];
             foreach ($q->whereIn('m.test_id',$ids)->cursor() as $row) {
                 if ($devices[$row->device_id]->bridgeSettings()['adapter']!==$row->adapter) continue;
@@ -217,7 +222,9 @@ final class ManualDeviceController extends DeviceResultController
                 }
                 $rows[] = $this->showEntry($row);
             }
-            return $this->reply(['enabled'=>true,'rows'=>$rows,'unmapped'=>$unmapped]);
+            $mapped = Mapping::whereIn('device_id',$devices->keys()->all())->whereIn('test_id',$ids)
+                ->distinct()->pluck('test_id');
+            return $this->reply(['enabled'=>true,'rows'=>$rows,'mapped'=>$mapped,'unmapped'=>$unmapped]);
         });
     }
 
@@ -240,6 +247,11 @@ final class ManualDeviceController extends DeviceResultController
             $items = [];
             foreach ($rows as $row) {
                 abort_if($row->applied_at || $row->hold || !isset($devices[$row->device_id]),409,'النتيجة مستخدمة أو موقوفة. حدّث القائمة.');
+                if ($row->related) {
+                    abort_if(Inbox::readings($lab)->where('related',$row->related)
+                        ->where('invoice_id','!=',$in['invoice_id'])->lockForUpdate()->first(),
+                        409,'تم ربط طلب العينة بفاتورة أخرى.');
+                }
                 $d = $devices[$row->device_id];
                 $this->checkDevice($d,$row->adapter);
                 $target = Mapping::where('device_id',$d->id)->where('source_key',$row->source_key)->lockForUpdate()->value('test_id');

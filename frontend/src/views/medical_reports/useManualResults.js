@@ -2,7 +2,7 @@ import { ref, computed, onUnmounted, provide } from "vue";
 import { $http } from "@/plugins/axios";
 
 export function useManualResults(record, flush, finish) {
-  const enabled = ref(false), rows = ref([]), choices = ref({}), error = ref("");
+  const mapped = ref([]), enabled = ref(false), rows = ref([]), choices = ref({}), error = ref("");
   const busy = ref(false), unmapped = ref(false), review = ref(false), confirmed = ref(false);
   const selected = computed(() => Object.values(choices.value));
   const id = item => Number(item.test_id_fk || item.id);
@@ -24,6 +24,7 @@ export function useManualResults(record, flush, finish) {
       enabled.value = !!data.enabled;
       unmapped.value = !!data.unmapped;
       rows.value = data.rows || [];
+      mapped.value = (data.mapped || []).map(Number);
       error.value = "";
       for (const r of selected.value) {
         if (!rows.value.some(t => t.id === r.id && t.test_id === r.test_id && t.value === r.value)) {
@@ -49,6 +50,12 @@ export function useManualResults(record, flush, finish) {
     confirmed.value = false;
     const row = options(item).find(r => String(r.id) === key);
     if (!row) { delete choices.value[id(item)]; return; }
+    const was = choices.value[id(item)];
+    if (was?.related && was.related !== row.related) {
+      for (const other of selected.value) {
+        if (other.related === was.related) delete choices.value[other.test_id];
+      }
+    }
     choices.value[id(item)] = row;
     if (!row.related) return;
     const others = rows.value.filter(r => r.related === row.related && r.device_id === row.device_id
@@ -77,7 +84,7 @@ export function useManualResults(record, flush, finish) {
       busy.value = false;
     }
   }
-  provide("manualDevice", {enabled,options,pick,current});
+  provide("manualDevice", {enabled,options,pick,current,available:item=>open(item) && mapped.value.includes(id(item))});
   return {selected,current,start,show,save,busy,error,unmapped,review,confirmed,
     target:r => tests.value.find(t=>id(t)===Number(r.test_id))?.name};
 }

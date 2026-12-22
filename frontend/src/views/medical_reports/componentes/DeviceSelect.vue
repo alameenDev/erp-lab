@@ -7,8 +7,8 @@ const picked = computed(() => box.current(props.item));
 </script>
 
 <template>
-  <div v-if="box.enabled.value && (rows.length || picked)" class="my-1 min-w-[180px] flex-1 print:hidden">
-    <select dir="ltr" :aria-label="'Device Results · ' + item.name" :value="picked?.id ?? ''"
+  <div v-if="box.enabled.value && (box.available(item) || picked)" class="my-1 min-w-[180px] flex-1 print:hidden">
+    <select dir="ltr" :disabled="!rows.length && !picked" :aria-label="'Device Results · ' + item.name" :value="picked?.id ?? ''"
       class="w-full max-w-[360px] rounded-lg border border-teal-300 bg-teal-50 p-2 text-xs text-teal-950"
       @change="box.pick(item, $event.target.value)">
       <option value="">Select Result ({{ rows.length }}) · إدخال يدوي</option>
