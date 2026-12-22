@@ -105,6 +105,7 @@ final class Fa50WorklistController extends DeviceResultController
         // uses the existing raw-HL7 verification, idempotency key and mapping discovery.
         $receipt = DB::transaction(function () use ($source, $data) {
             $device = LabDevice::lockForUpdate()->findOrFail($source->id);
+            \App\Services\ManualInbox::requireLegacy($device);
             GenruiFa50::authorizeDevice($device);
             abort_unless(hash_equals($device->api_token, $source->api_token)
                 && (int) $device->lab_id_fk === (int) $data['lab_id'], 401, 'Device changed.');

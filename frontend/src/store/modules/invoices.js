@@ -457,6 +457,7 @@ export const useinvoicesStore = defineStore("invoices", {
 
         // Send only the fields the backend needs
         formData.append("id", rec.id);
+      if (rec.manual_version != null) formData.append("manual_version", rec.manual_version);
         if (rec.tests?.length) formData.append("tests", JSON.stringify(rec.tests));
         if (rec.cultures?.length) formData.append("cultures", JSON.stringify(rec.cultures));
         if (rec.packages?.length) formData.append("packages", JSON.stringify(rec.packages));
@@ -483,6 +484,7 @@ export const useinvoicesStore = defineStore("invoices", {
       if (!rec?.id) return;
       const formData = new FormData();
       formData.append("id", rec.id);
+      if (rec.manual_version != null) formData.append("manual_version", rec.manual_version);
       if (rec.tests?.length) formData.append("tests", JSON.stringify(rec.tests));
       if (rec.cultures?.length) formData.append("cultures", JSON.stringify(rec.cultures));
       if (rec.packages?.length) formData.append("packages", JSON.stringify(rec.packages));

@@ -183,6 +183,7 @@ class BridgeResultController extends DeviceResultController
                 return response()->json(['message' => 'Device was removed or token changed'], 401);
             }
             if ($data['instrument_metadata']['adapter'] === MadinaDh3x::ADAPTER) {
+                \App\Services\ManualInbox::requireLegacy($locked);
                 if ($locked->bridgeSettings()['adapter'] !== MadinaDh3x::ADAPTER || !MadinaDh3x::permits($locked->lab_id_fk)) {
                     return response()->json(['message' => 'DH3x settings changed'], 409);
                 }

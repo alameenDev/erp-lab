@@ -30,7 +30,33 @@
           </button>
         </div>
       </div>
+      <div v-if="deviceDraft.length || deviceUnmapped || deviceError" dir="rtl" class="flex flex-wrap items-center justify-center gap-3 bg-teal-50 p-2 text-sm print:hidden">
+        <span v-if="deviceUnmapped">تحليل جديد يحتاج ربطاً من إعدادات المختبر ← ربط تحاليل الأجهزة</span>
+        <span v-if="deviceError" role="alert" class="text-red-700">{{ deviceError }}</span>
+        <button v-if="deviceDraft.length" type="button" @click="manual.show" class="rounded-lg bg-teal-800 px-4 py-2 text-white">مراجعة وحفظ نتائج الأجهزة ({{ deviceDraft.length }})</button>
+      </div>
     </header>
+    <Teleport to="body">
+      <div v-if="deviceReview" class="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 p-4" dir="rtl">
+        <section role="dialog" aria-modal="true" aria-label="مراجعة نتائج الأجهزة" class="w-full max-w-2xl max-h-[90vh] overflow-auto rounded-2xl bg-white p-6 shadow-xl">
+          <h2 class="text-lg font-bold">{{ updateResultRecord.patient?.name }} · {{ updateResultRecord.barcode }}</h2>
+          <p class="mb-3 text-sm">طابق هوية المريض مع ملصق العينة. ترتيب الوصول لا يثبت الهوية.</p>
+          <div v-for="r in deviceDraft" :key="r.id" class="my-2 rounded-xl border p-3 text-sm">
+            <b>{{ manual.target(r) }}</b> · <bdi>{{ r.name }}: {{ r.value }} {{ r.unit }}</bdi>
+            <p dir="ltr">#{{r.id}} · {{ r.device }} · Sample ID: {{ r.sample || '—' }} · No: {{ r.sample_number || '—' }}</p>
+            <p dir="ltr">Received: {{r.received_at}} · Measured: {{r.measured}}</p>
+            <p class="text-amber-800">{{r.flags}}</p>
+            <div v-if="r.panel" dir="ltr" class="grid grid-cols-2 gap-1 mt-2">
+              <span v-for="c in r.panel" :key="c.test_name">{{c.test_name}}: {{c.value}} {{c.unit}} {{c.flags}}</span>
+            </div>
+          </div>
+          <p v-if="deviceError" role="alert" class="text-red-700">{{ deviceError }}</p>
+          <label class="block my-4"><input type="checkbox" v-model="deviceChecked" :disabled="deviceBusy"/> تحققت من هوية المريض وكل عينة وراجعت القيم والتنبيهات</label>
+          <button type="button" @click="manual.save" :disabled="!deviceChecked || deviceBusy" class="rounded-lg bg-teal-800 px-4 py-2 text-white disabled:opacity-40">حفظ النتائج كمسودة</button>
+          <button type="button" :disabled="deviceBusy" @click="deviceReview=false" class="p-2">رجوع للاختيار</button>
+        </section>
+      </div>
+    </Teleport>
 
     <!-- Loading State -->
     <div
@@ -472,7 +498,9 @@
                       <span v-if="quickTestSource(item)" class="ms-4 block text-[11px] text-primary-600">{{ quickTestSource(item).label }}</span>
                     </th>
                     <td class="px-4 py-3">
-                      <input v-if="[1, 2, 3].includes(Number(item.result_type_id_fk)) || !item.result_type_id_fk" type="text" :inputmode="[1, 2].includes(Number(item.result_type_id_fk)) ? 'decimal' : 'text'" v-model="item.result" @input="quickResultChanged(item)" @change="quickResultChanged(item)" @keydown.enter.prevent="confirmAndNext(item, index)" :data-test-row="index" :aria-label="`نتيجة ${item.name}`" class="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100" />
+                      <DeviceSelect :item="item" />
+                    <input v-if="manual.current(item)" readonly :value="manual.current(item).panel ? 'CBC · 21' : manual.current(item).value" class="h-10 rounded-lg border border-teal-300 bg-white px-3 font-semibold text-teal-900" />
+                    <input v-else-if="[1, 2, 3].includes(Number(item.result_type_id_fk)) || !item.result_type_id_fk" type="text" :inputmode="[1, 2].includes(Number(item.result_type_id_fk)) ? 'decimal' : 'text'" v-model="item.result" @input="quickResultChanged(item)" @change="quickResultChanged(item)" @keydown.enter.prevent="confirmAndNext(item, index)" :data-test-row="index" :aria-label="`نتيجة ${item.name}`" class="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100" />
                       <select v-else-if="Number(item.result_type_id_fk) === 4" v-model="item.result" @change="quickResultChanged(item)" @keydown.enter.prevent="confirmAndNext(item, index)" :data-test-row="index" :aria-label="`نتيجة ${item.name}`" class="h-10 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm outline-none focus:border-primary-500"><option value="">{{ t('select') }}</option><option v-for="opt in (item.selction_type_options || item.selection_type_options || [])" :key="opt" :value="opt">{{ opt }}</option></select>
                       <select v-if="Number(item.result_type_id_fk) !== 3" v-model="item.result_status_id_fk" :aria-label="`حالة ${item.name}`" class="mt-1 w-full border-0 bg-transparent px-1 text-xs text-slate-500 outline-none focus:text-primary-700"><option value="">تحديد الحالة</option><option v-for="status in resultStatus" :key="status.value" :value="status.value">{{ status.label }}</option></select>
                     </td>
@@ -525,7 +553,8 @@
               <!-- Dynamic Template -->
               <div v-if="item.sub_tests?.length > 0 && selectedTemplate" class="p-6" style="direction: ltr;">
                 <!-- Template already sanitized in loadTemplate() with input/select allowlist -->
-                <div v-if="!item.content?.bridge_cbc" class="mb-4 flex flex-wrap gap-2" dir="rtl"><div v-for="field in previousTemplateFields(item)" :key="field.name" class="space-y-1"><span class="block text-xs font-medium text-slate-600">{{ field.name }}</span><PreviousResult v-bind="field" :field="field.name" kind="sub_test" /></div></div>
+                <DeviceSelect :item="item" />
+                  <div v-if="!item.content?.bridge_cbc" class="mb-4 flex flex-wrap gap-2" dir="rtl"><div v-for="field in previousTemplateFields(item)" :key="field.name" class="space-y-1"><span class="block text-xs font-medium text-slate-600">{{ field.name }}</span><PreviousResult v-bind="field" :field="field.name" kind="sub_test" /></div></div>
                   <div v-if="item.content?.bridge_cbc" class="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 print:hidden" dir="rtl"><p v-for="(message, messageIndex) in item.content.review_messages" :key="messageIndex">{{ message }}</p></div>
                   <CbcResultEditor v-if="item.content?.bridge_cbc" :test="item" :record="updateResultRecord" :settings="labSettingsStore.settings" />
                   <div v-else v-html="selectedTemplate" class="dynamic-template"></div>
@@ -570,8 +599,9 @@
                   <div class="rounded-xl border border-slate-200 bg-slate-50/50 p-3">
                     <label class="block text-xs font-medium text-slate-500 mb-1.5 uppercase tracking-wide">{{ t("Result") }}</label>
                     <div class="flex flex-wrap items-start gap-2">
-                    <input
-                      v-if="item.result_type_id_fk === 1 || item.result_type_id_fk === 2"
+                    <DeviceSelect :item="item" />
+                    <input v-if="manual.current(item)" readonly :value="manual.current(item).panel ? 'CBC · 21' : manual.current(item).value" class="h-10 rounded-lg border border-teal-300 bg-white px-3 font-semibold text-teal-900" />
+                    <input v-else-if="item.result_type_id_fk === 1 || item.result_type_id_fk === 2"
                       type="text"
                       inputmode="decimal"
                       pattern="-?[0-9]*\.?[0-9]*"
@@ -684,6 +714,7 @@
                   </label>
                 </div>
                 <div class="p-6" style="direction: ltr;">
+                  <DeviceSelect :item="test" />
                   <div v-if="!test.content?.bridge_cbc" class="mb-4 flex flex-wrap gap-2" dir="rtl"><div v-for="field in previousTemplateFields(test)" :key="field.name" class="space-y-1"><span class="block text-xs font-medium text-slate-600">{{ field.name }}</span><PreviousResult v-bind="field" :field="field.name" kind="sub_test" /></div></div>
                   <div v-if="test.content?.bridge_cbc" class="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 print:hidden" dir="rtl"><p v-for="(message, messageIndex) in test.content.review_messages" :key="messageIndex">{{ message }}</p></div>
                   <CbcResultEditor v-if="test.content?.bridge_cbc" :test="test" :record="updateResultRecord" :settings="labSettingsStore.settings" />
@@ -743,8 +774,9 @@
                     </div>
                   </div>
                   <div class="flex flex-wrap items-center gap-2">
-                    <input
-                      v-if="Number(test.result_type_id_fk) === 1 || Number(test.result_type_id_fk) === 2"
+                    <DeviceSelect :item="test" />
+                    <input v-if="manual.current(test)" readonly :value="manual.current(test).panel ? 'CBC · 21' : manual.current(test).value" class="h-10 rounded-lg border border-teal-300 bg-white px-3 font-semibold text-teal-900" />
+                    <input v-else-if="Number(test.result_type_id_fk) === 1 || Number(test.result_type_id_fk) === 2"
                       type="text"
                       inputmode="decimal"
                       pattern="-?[0-9]*\.?[0-9]*"
@@ -890,6 +922,7 @@
                   </div>
                 </div>
                 <div class="p-6" style="direction: ltr;">
+                  <DeviceSelect :item="test" />
                   <div v-if="!test.content?.bridge_cbc" class="mb-4 flex flex-wrap gap-2" dir="rtl"><div v-for="field in previousTemplateFields(test)" :key="field.name" class="space-y-1"><span class="block text-xs font-medium text-slate-600">{{ field.name }}</span><PreviousResult v-bind="field" :field="field.name" kind="sub_test" /></div></div>
                   <div v-if="test.content?.bridge_cbc" class="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 print:hidden" dir="rtl"><p v-for="(message, messageIndex) in test.content.review_messages" :key="messageIndex">{{ message }}</p></div>
                   <CbcResultEditor v-if="test.content?.bridge_cbc" :test="test" :record="updateResultRecord" :settings="labSettingsStore.settings" />
@@ -930,8 +963,9 @@
                     </div>
                   </div>
                   <div class="flex flex-wrap items-center gap-2">
-                    <input
-                      v-if="Number(test.result_type_id_fk) === 1 || Number(test.result_type_id_fk) === 2"
+                    <DeviceSelect :item="test" />
+                    <input v-if="manual.current(test)" readonly :value="manual.current(test).panel ? 'CBC · 21' : manual.current(test).value" class="h-10 rounded-lg border border-teal-300 bg-white px-3 font-semibold text-teal-900" />
+                    <input v-else-if="Number(test.result_type_id_fk) === 1 || Number(test.result_type_id_fk) === 2"
                       type="text"
                       inputmode="decimal"
                       pattern="-?[0-9]*\.?[0-9]*"
@@ -1479,6 +1513,8 @@ import printSelectModal from "./componentes/printSelectModal.vue";
 import pationtHistoryModal from "./componentes/pationtHistory_modal.vue";
 import ResultHistoryTable from '@/components/ResultHistoryTable.vue';
 import { resultHistoryRows } from '@/utils/resultHistory';
+import { useManualResults } from "./useManualResults";
+import DeviceSelect from "./componentes/DeviceSelect.vue";
 import PreviousResult from "./componentes/PreviousResult.vue";
 import ResultTrends from '@/components/ResultTrends.vue';
 
@@ -1677,7 +1713,24 @@ const runAutoSave = async () => {
   }
 };
 
+const manual = useManualResults(updateResultRecord, async () => {
+  clearTimeout(autoSaveTimer);
+  while (autoSaveInFlight) await new Promise(resolve => setTimeout(resolve, 80));
+  while (autoSaveDirty) {
+    clearTimeout(autoSaveTimer);
+    if (!(await runAutoSave())) throw Error("تعذر حفظ التعديلات اليدوية، راجع الفاتورة.");
+  }
+  clearTimeout(autoSaveTimer);
+}, () => {
+  autoSaveReady.value = false;
+  autoSaveDirty = false;
+  window.location.reload();
+});
+const {selected: deviceDraft, review: deviceReview, confirmed: deviceChecked, busy: deviceBusy,
+  unmapped: deviceUnmapped, error: deviceError} = manual;
+
 const saveTestRow = async (item) => {
+  if (deviceDraft.value.length) return manual.show();
   if (savingTestRow.value) return;
   savingTestRow.value = item;
   item.is_done = true;
@@ -2401,6 +2454,7 @@ const loadTemplate = async () => {
 };
 
 const update = async () => {
+  if (deviceDraft.value.length) return manual.show();
   try {
     clearTimeout(autoSaveTimer);
     while (autoSaveInFlight) await new Promise(resolve => setTimeout(resolve, 80));
@@ -2517,6 +2571,7 @@ onMounted(async () => {
     // Enable auto-save only after load + defaults are applied, so the initial
     // hydration doesn't trigger a save.
     autoSaveReady.value = true;
+    manual.start();
   });
 });
 

@@ -100,7 +100,7 @@ final class MadinaDh3x
     }
 
     /** Re-parse the signed-in device's original frame. Discard all client-supplied metadata. */
-    public static function verify(array $data): array
+    public static function verify(array $data, bool $manual = false): array
     {
         $raw = $data['raw_message'];
         $lines = explode("\r", $raw);
@@ -120,7 +120,7 @@ final class MadinaDh3x
             if ($r[0] === 'OBR') {
                 $barcode = trim(explode('^', $r[3] ?? '')[0]);
                 if ($order !== null || count($r) < 8 || explode('^', $r[4])[0] !== '01001' ||
-                    $barcode === '' || strpbrk($barcode, '\\~&') !== false || $barcode !== $data['specimen_barcode']) {
+                    (!$manual && $barcode === '') || strpbrk($barcode, '\\~&') !== false || $barcode !== $data['specimen_barcode']) {
                     throw new InvalidArgumentException('Invalid DH3x OBR-3 or multiple orders');
                 }
                 $order = ['accession'=>$barcode, 'sample_time'=>$r[6], 'analysis_time'=>$r[7],

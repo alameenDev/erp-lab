@@ -127,6 +127,7 @@ final class Bc230Controller extends DeviceResultController
         abort_if(strlen($request->getContent()) > 262144, 413);
         return DB::transaction(function () use ($request, $save) {
             $device = $this->device($request, true);
+            \App\Services\ManualInbox::requireLegacy($device);
             $data = $request->validate([
                 'submission_id'=>'required|uuid', 'invoice_id'=>'required|integer|min:1','patient_id'=>'required|integer|min:1',
                 'barcode'=>['required','string','regex:/^[A-Za-z0-9_-]{1,50}$/D'],

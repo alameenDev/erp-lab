@@ -24,7 +24,7 @@ final class GenruiFa50
 
     /** FA50 PRO submits one reading per request, including its entire source frame.
      * OBX-4 is the assay. OBR-3 is not assumed to be an invoice barcode. */
-    private function parse(string $raw, array $submitted): array
+    private function parse(string $raw, array $submitted, bool $manual = false): array
     {
         $lines = explode("\r", $raw);
         $header = explode('|', array_shift($lines));
@@ -39,7 +39,7 @@ final class GenruiFa50
             $p = explode('|', $line);
             if ($line === '' || (in_array($p[0], ['PID', 'PV1'], true) && !$order)) continue;
             if ($p[0] === 'OBR') {
-                abort_if(count($p) < 16 || (trim($p[3]) === '' && trim($p[5]) === '') || trim($p[7]) === '',
+                abort_if(count($p) < 16 || (!$manual && trim($p[3]) === '' && trim($p[5]) === '') || trim($p[7]) === '',
                     422, 'Missing FA50 sample or analysis time.');
                 $order = $p;
                 continue;
@@ -69,11 +69,11 @@ final class GenruiFa50
     }
 
     /** Match the exact raw observation and keep the same resend identity as the standalone bridge. */
-    public function basketReading(string $raw, array $submitted): array
+    public function basketReading(string $raw, array $submitted, bool $manual = false): array
     {
         abort_unless(preg_match('/^MSH\|[^|\r]*\|\s*Genius\s*\|\s*FA50\s*\|/i', $raw)
             && substr_count($raw, 'MSH|') === 1, 422, 'Not an FA50 message.');
-        [$row,$sample,$key,$type,$repeat] = $this->parse($raw, $submitted);
+        [$row,$sample,$key,$type,$repeat] = $this->parse($raw, $submitted, $manual);
         $review = self::reviewable($type,$row,$repeat);
         abort_unless($review || ($type === 'NM' && $row['result_status'] === 'F' && self::numeric($row)),
             422, 'FA50: unsupported value or status.');
@@ -139,6 +139,7 @@ final class GenruiFa50
         return DB::transaction(function () use ($source, $data, $row, $sample, $key, $barcode, $delivery, $type, $review) {
             $device = LabDevice::lockForUpdate()->findOrFail($source->id);
             self::authorizeDevice($device);
+            ManualInbox::requireLegacy($device);
             abort_unless(hash_equals($device->api_token, $source->api_token), 401);
             $device->update(['last_seen_at'=>now(), 'status'=>'online']);
             $result = $device->deviceResults()->where('delivery_id', $delivery)->first();
