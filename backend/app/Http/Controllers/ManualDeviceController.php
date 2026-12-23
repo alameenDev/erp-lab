@@ -114,6 +114,9 @@ final class ManualDeviceController extends DeviceResultController
         $target = (int)$row->mapped_id;
         $item = json_decode($row->payload,true,flags:JSON_THROW_ON_ERROR);
         if ($row->adapter === BC::ADAPTER && empty($item['checksum_verified'])) return;
+        // BC230 retransmits history. Leave older or undated exports for manual review.
+        if ($row->adapter === BC::ADAPTER &&
+            ($item['measurement_time'] ?? '') !== now('Asia/Baghdad')->format('d/m/y')) return;
         $tenant = app(AccountAccess::class)->tenantUserIds($device->lab);
         $candidate = \App\Models\Invoice::whereIn('lab_id_fk',$tenant)->where('barcode',$barcode)
             ->lockForUpdate()->first();
