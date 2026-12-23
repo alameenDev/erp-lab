@@ -229,4 +229,30 @@ final class LabBasketTest extends TestCase
         $this->postJson($api.'apply',$body)->assertStatus(422);
         $this->assertDatabaseHas('manual_device_readings',['id'=>$pending[0]['id'],'invoice_id'=>null]);
     }
+    public function test_hybrid_barcode_keeps_unmatched_and_protects_package_drafts(): void
+    {
+        [$body,$rel,$invoice]=$this->setupBasket();
+        $this->putJson(self::MANUAL.'settings',['enabled'=>true,'barcode_drafts'=>true])
+            ->assertOk()->assertJsonPath('barcode_drafts',true);
+        $row=$body['items'][1];
+        $row['sample']='47';
+        $row['raw']=str_replace('||S1|','||47|',$row['raw']);
+        $this->ingest($row);
+        $this->assertDatabaseCount('device_results',0);
+        $row['sample']='000047';
+        $row['raw']=str_replace(['||47|','|M1|'],['||000047|','|M2|'],$row['raw']);
+        $row['client_id']=hash('sha256',$row['raw']);
+        $this->ingest($row);
+        $this->ingest($row);
+        $this->assertDatabaseHas('manual_device_readings',['invoice_id'=>$invoice->id,'operator'=>'Auto · Barcode']);
+        $row['raw']=str_replace(['2.5','|M2|'],['3.5','|M3|'],$row['raw']);
+        $row['client_id']=hash('sha256',$row['raw']);
+        $row['value']='3.5';
+        $this->ingest($row);
+        $this->assertDatabaseCount('device_results',1);
+        $this->assertSame('2.5',$rel->fresh()->package_tests[1]['result']);
+        $this->assertFalse((bool)$invoice->fresh()->is_done);
+        $this->assertDatabaseHas('manual_device_readings',['sample'=>'47','invoice_id'=>null]);
+        $this->assertDatabaseHas('manual_device_readings',['value'=>'3.5','invoice_id'=>null]);
+    }
 }

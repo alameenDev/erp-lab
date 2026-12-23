@@ -141,7 +141,7 @@ final class LabBasket
     }
 
     /** The caller holds all device and invoice locks. Re-read JSON snapshots after every write. */
-    public static function write(Invoice $invoice,array $selection,array $input,int $operator): array
+    public static function write(Invoice $invoice,array $selection,array $input,?int $operator): array
     {
         $results = [];
         foreach ($selection as $entry) {
@@ -152,6 +152,10 @@ final class LabBasket
                 'assignment_reason'=>$input['reason'] ?? '','source_id'=>$entry['sample'],'basket'=>true];
             if ($entry['kind']===BC::ADAPTER) {
                 $meta['orders'][0] += ['operator'=>(string)$operator,'reason'=>$meta['assignment_reason']];
+            }
+            if ($operator === null) {
+                $meta['barcode_source'] = 'exact_device_barcode';
+                if ($entry['kind'] === BC::ADAPTER) $meta['orders'][0]['source'] = 'barcode';
             }
             $result = $entry['device']->deviceResults()->create([
                 'delivery_id'=>$entry['delivery'],'delivery_hash'=>hash('sha256',$item['raw']),

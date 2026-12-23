@@ -22,16 +22,17 @@ async function load(n=page.value){
     state.value=data; page.value=n; error.value="";
   } catch(e){ error.value=e.response?.data?.message || "تعذر عرض الوارد"; }
 }
-async function save(m){
+async function save(m, hybrid=false){
   if(busy.value)return;
-  if(!m && !confirm(props.modelValue.enabled?"إيقاف الاختيار والعودة للربط بالباركود؟ ستبقى النتائج محفوظة.":"تفعيل الاختيار اليدوي؟ استخدم Manual Relay بدلاً من برنامج الربط القديم."))return;
+  if(hybrid && !confirm(props.modelValue.barcode_drafts?"إيقاف المطابقة التلقائية والإبقاء على الاختيار اليدوي؟":"تطبيق النتائج الجديدة المطابقة كمسودات؟ تأكد أن رقم العينة في الأجهزة هو باركود الفاتورة."))return;
+  if(!hybrid && !m && !confirm(props.modelValue.enabled?"إيقاف الاختيار والعودة للربط بالباركود؟ ستبقى النتائج محفوظة.":"تفعيل الاختيار اليدوي؟ استخدم Manual Relay بدلاً من برنامج الربط القديم."))return;
   busy.value=true;
   try{
     if(m){
       await $http.put("/manual-results/mapping",{device_id:m.d.id,key:m.key,previous_id:m.test_id,test_id:edits.value[key(m)]});
       delete edits.value[key(m)]; focus.value="";
     }else{
-      const {data}=await $http.put("/manual-results/settings",{enabled:!props.modelValue.enabled});
+      const {data}=await $http.put("/manual-results/settings",{enabled:hybrid || !props.modelValue.enabled,barcode_drafts:hybrid && !props.modelValue.barcode_drafts});
       emit("update:modelValue",data);
     }
     await load();
@@ -52,6 +53,14 @@ onUnmounted(()=>clearInterval(tick));
       :class="modelValue.enabled?'bg-teal-700':'bg-slate-600'" class="rounded-full px-5 py-2 font-bold text-white" @click="save(null)">
       {{modelValue.enabled?'ON · اختيار يدوي':'OFF · باركود'}}
     </button>
+  </div>
+  <div v-if="modelValue.enabled" class="rounded-xl border p-4">
+    <button type="button" role="switch" :aria-checked="!!modelValue.barcode_drafts"
+      :disabled="busy || !modelValue.manage" @click="save(null,true)"
+      class="rounded-full px-5 py-2 font-bold text-white" :class="modelValue.barcode_drafts?'bg-teal-700':'bg-slate-600'">
+      مطابقة الباركود تلقائياً · {{modelValue.barcode_drafts?'ON':'OFF'}}
+    </button>
+    <p class="mt-2">تُضاف النتائج الجديدة المطابقة كمسودات دون توقيع. تبقى النتائج غير المطابقة للاختيار اليدوي والتنبيهات للمراجعة.</p>
   </div>
   <p v-if="error" role="alert" class="rounded-lg bg-red-50 p-3 text-red-800">{{error}}</p>
   <template v-if="modelValue.view">

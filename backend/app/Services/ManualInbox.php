@@ -80,7 +80,7 @@ final class ManualInbox
     }
 
     /** Called with device row locked. A retry returns the existing receipt, never another option. */
-    public static function capture(LabDevice $device, array $item): array
+    public static function capture(LabDevice $device, array $item, ?array &$fresh = null): array
     {
         $lab = $device->lab_id_fk;
         $kind = $item['adapter'];
@@ -123,6 +123,7 @@ final class ManualInbox
             'lab_id'=>$lab,'device_id'=>$device->id,'adapter'=>$kind,'device'=>$device->name,
             'payload'=>json_encode($item,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),'received_at'=>now(),
         ]);
+        if ($fresh !== null && empty($data['hold'])) $fresh[] = $id;
         return $receipt + ['id'=>$id,'held'=>!empty($data['hold'])];
     }
 }
