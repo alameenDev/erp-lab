@@ -147,7 +147,7 @@ class PatientsController extends Controller
             'title_id_fk' => 'required|exists:titles,id',
             'name' => 'required|string',
             'email' => 'nullable|email',
-            'phone_number' => ['nullable', 'string', 'regex:/^\+964[0-9]{10}$/'],
+            'phone_number' => ['nullable', 'string', $this->phoneRule($user)],
             'image' => 'nullable|image|mimes:jpeg,png,jpg,gif,webp|max:5120',
             'contract_id_fk' => 'nullable|exists:contracts,id',
             'address' => 'nullable|string',
@@ -252,6 +252,15 @@ class PatientsController extends Controller
         $request->replace($requestData);
     }
 
+    private function phoneRule($actor): string
+    {
+        $labId = app(\App\Services\AccountAccess::class)->tenantId($actor);
+        $dial = \App\Models\LabSetting::where('lab_id_fk', $labId)->value('dial_code') ?? '964';
+        $length = \App\Models\LabSetting::PHONE_LENGTHS[$dial];
+
+        return 'regex:/^\\+'.$dial.'[0-9]{'.$length.'}$/D';
+    }
+
     public function update(Request $request)
     {
         $user = Auth::user();
@@ -276,7 +285,7 @@ class PatientsController extends Controller
             'title_id_fk' => 'required|exists:titles,id',
             'name' => 'required|string',
             'email' => 'nullable|email',
-            'phone_number' => ['nullable', 'string', 'regex:/^\+964[0-9]{10}$/'],
+            'phone_number' => ['nullable', 'string'],
             'image' => 'nullable',
             'contract_id_fk' => 'nullable|exists:contracts,id',
             'address' => 'nullable|string',
@@ -307,6 +316,9 @@ class PatientsController extends Controller
         $validatedData = app(\App\Services\PatientAge::class)->normalize($validatedData, $patient);
 
         $user = User::find($patient->user_id);
+        if (!empty($validatedData['phone_number']) && $validatedData['phone_number'] !== $user?->phone_number) {
+            $request->validate(['phone_number' => [$this->phoneRule($authUser)]]);
+        }
         $old_patient = clone $patient;
         $old_user = clone $user;
 

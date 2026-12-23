@@ -1,3 +1,4 @@
+import { whatsappPhone } from './patientPhone.js';
 import { $http } from '@/plugins/axios';
 import { messageTemplate } from '@/utils/labDocuments';
 import { assertPdfBlob, downloadMedicalReportFile, reportUrlWithForm } from '@/utils/medicalReportOutput';
@@ -33,11 +34,8 @@ export async function prepareMedicalReportWhatsApp(record, settings, fallbackLab
   if (import.meta.env.VITE_DEMO_MODE) throw new Error("محاكاة واتساب: الإرسال الخارجي معطل في الديمو.");
   const patientId = record?.patient?.id || record?.patient_id_fk;
   if (!patientId) throw new Error('لا يوجد مريض مرتبط بالتقرير.');
-  let phone = String(record?.patient?.phone || '').replace(/\D/g, '');
-  if (phone.startsWith('00')) phone = phone.slice(2);
-  if (phone.startsWith('0')) phone = '964' + phone.slice(1);
-  if (!phone.startsWith('964')) phone = '964' + phone;
-  if (phone.length < 12 || phone.length > 15) throw new Error('رقم هاتف المريض المسجل غير صالح.');
+  const phone = whatsappPhone(record?.patient?.phone || record?.patient?.phone_number, settings?.dial_code);
+  if (!phone) throw new Error('رقم هاتف المريض المسجل غير صالح.');
 
   const { data } = await $http.post('/portal/generate', { patient_id: patientId });
   if (!data?.url || !new URL(data.url).pathname.startsWith('/portal/')) throw new Error('تعذر إنشاء رابط بوابة المريض.');
@@ -64,11 +62,8 @@ export async function sharePatientPortal(record, settings, fallbackLabName, kind
   if (import.meta.env.VITE_DEMO_MODE) throw new Error("محاكاة واتساب: الإرسال الخارجي معطل في الديمو.");
   const patientId = record?.patient?.id || record?.patient_id_fk;
   if (!patientId) throw new Error('لا يوجد مريض مرتبط بهذه الفاتورة.');
-  let phone = String(record?.patient?.phone || '').replace(/[\s()+-]/g, '');
-  if (!phone) throw new Error('أضف رقم هاتف المريض أولاً.');
-  if (phone.startsWith('00')) phone = phone.slice(2);
-  if (phone.startsWith('0')) phone = '964' + phone.slice(1);
-  if (!phone.startsWith('964')) phone = '964' + phone;
+  const phone = whatsappPhone(record?.patient?.phone || record?.patient?.phone_number, settings?.dial_code);
+  if (!phone) throw new Error('أضف رقم هاتف صحيح للمريض أولاً.');
   const tab = window.open('', '_blank');
   try {
     const { data } = await $http.post('/portal/generate', { patient_id: patientId });

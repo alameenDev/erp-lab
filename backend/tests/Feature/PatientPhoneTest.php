@@ -25,6 +25,15 @@ class PatientPhoneTest extends TestCase
         return array_replace(['name' => 'Phone test patient', 'title_id_fk' => 1, 'gender_id_fk' => 1, 'age' => 30, 'age_unit_id_fk' => 1], $extra);
     }
 
+    public function test_yemen_phone_is_validated_using_the_lab_setting(): void
+    {
+        \App\Models\LabSetting::updateOrCreate(['lab_id_fk' => auth()->id()], ['dial_code' => '967', 'currency_code' => 'YER']);
+        $id = $this->postJson('/api/patients/create', $this->payload(['phone_number' => '+967771234567']))
+            ->assertCreated()->assertJsonPath('phone_number', '+967771234567')->json('id');
+        $this->postJson('/api/patients/update', $this->payload(['id' => $id, 'phone_number' => '+96777123456']))
+            ->assertUnprocessable()->assertJsonValidationErrors('phone_number');
+    }
+
     public function test_patient_phone_can_be_preserved_changed_and_cleared(): void
     {
         $id = $this->postJson('/api/patients/create', $this->payload(['phone_number' => '+9647701234567']))

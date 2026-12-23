@@ -368,24 +368,24 @@ const openprintINvoiceTemplate = (data) => {
           <tbody>
             <tr>
               <td class="lbl">Subtotal</td>
-              <td>IQD {{ printRecord?.sub_total }}</td>
+              <td>{{ effectiveSettings.currency_code || 'IQD' }} {{ printRecord?.sub_total }}</td>
             </tr>
             <tr v-if="printRecord?.discount">
               <td class="lbl">Discount {{ printRecord?.discount_type ? '(' + printRecord.discount_type + ')' : '' }}</td>
-              <td>IQD {{ printRecord?.discount }}</td>
+              <td>{{ effectiveSettings.currency_code || 'IQD' }} {{ printRecord?.discount }}</td>
             </tr>
-            <tr v-if="printRecord?.loyalty_discount"><td class="lbl">خصم الولاء ({{printRecord.loyalty_points_spent}} نقطة)</td><td>- IQD {{printRecord.loyalty_discount}}</td></tr>
+            <tr v-if="printRecord?.loyalty_discount"><td class="lbl">خصم الولاء ({{printRecord.loyalty_points_spent}} نقطة)</td><td>- {{ effectiveSettings.currency_code || 'IQD' }} {{printRecord.loyalty_discount}}</td></tr>
             <tr class="total">
               <td>Total</td>
-              <td>IQD {{ printRecord?.total }}</td>
+              <td>{{ effectiveSettings.currency_code || 'IQD' }} {{ printRecord?.total }}</td>
             </tr>
             <tr class="paid-row">
               <td class="lbl">Paid</td>
-              <td>IQD {{ printRecord?.paid }}</td>
+              <td>{{ effectiveSettings.currency_code || 'IQD' }} {{ printRecord?.paid }}</td>
             </tr>
             <tr class="due">
               <td>Due</td>
-              <td>IQD {{ due }}</td>
+              <td>{{ effectiveSettings.currency_code || 'IQD' }} {{ due }}</td>
             </tr>
           </tbody>
         </table>
@@ -405,7 +405,7 @@ const openprintINvoiceTemplate = (data) => {
             <tr v-for="(pd, idx) in printRecord.paidDetails" :key="'pd-' + idx">
               <td>{{ idx + 1 }}</td>
               <td>{{ pd.payment_method || '-' }}</td>
-              <td>IQD {{ pd.amount }}</td>
+              <td>{{ effectiveSettings.currency_code || 'IQD' }} {{ pd.amount }}</td>
             </tr>
           </tbody>
         </table>

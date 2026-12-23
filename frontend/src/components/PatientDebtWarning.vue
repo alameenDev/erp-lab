@@ -58,10 +58,10 @@ onBeforeUnmount(() => { revision++; controller?.abort(); });
   </div>
   <section v-else-if="enabled && balance?.outstanding_amount > 0" role="alert" class="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950" data-patient-debt-warning>
     <h3 class="font-bold">تنبيه: توجد فواتير غير مسددة لهذا المريض</h3>
-    <p class="mt-2 text-lg font-bold">المبلغ المطلوب دفعه: <span data-patient-debt-total>{{ money(balance.outstanding_amount) }} د.ع</span></p>
+    <p class="mt-2 text-lg font-bold">المبلغ المطلوب دفعه: <span data-patient-debt-total>{{ money(balance.outstanding_amount) }} {{ balance.currency || 'IQD' }}</span></p>
     <div class="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm">
-      <span>هذه الفاتورة: {{ money(balance.current_invoice_amount) }} د.ع</span>
-      <span>فواتير أخرى: {{ money(balance.other_invoices_amount) }} د.ع</span>
+      <span>هذه الفاتورة: {{ money(balance.current_invoice_amount) }} {{ balance.currency || 'IQD' }}</span>
+      <span>فواتير أخرى: {{ money(balance.other_invoices_amount) }} {{ balance.currency || 'IQD' }}</span>
       <span>عدد الفواتير غير المسددة: {{ balance.unpaid_invoice_count }}</span>
     </div>
   </section>

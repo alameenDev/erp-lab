@@ -109,8 +109,8 @@
                 <div>
                   <label class="block text-sm font-medium text-slate-700 mb-2">{{ t("phone_number") }}</label>
                   <div class="relative">
-                    <span class="absolute inset-y-0 start-0 flex items-center ps-4 text-slate-600 font-semibold text-sm">+964</span>
-                    <input type="tel" :value="patientStore.record.phone" @input="onPatientPhoneInput" placeholder="7XXXXXXXXX" maxlength="10" class="w-full ps-16 pe-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 focus:ring-4 focus:ring-primary-500/15 focus:border-primary-500 focus:bg-white outline-none transition-all min-h-[44px]" dir="ltr" />
+                    <span class="absolute inset-y-0 start-0 flex items-center ps-4 text-slate-600 font-semibold text-sm" dir="ltr" v-if="!patientStore.record.phone?.startsWith?.('+')">+{{ dial }}</span>
+                    <input type="tel" :value="patientStore.record.phone" @input="onPatientPhoneInput" :placeholder="'X'.repeat(digits)" class="w-full ps-16 pe-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 focus:ring-4 focus:ring-primary-500/15 focus:border-primary-500 focus:bg-white outline-none transition-all min-h-[44px]" dir="ltr" />
                   </div>
                 </div>
 
@@ -589,7 +589,7 @@
                       {{ t("no_payment_methods") || "لا توجد طرق دفع — اضغط اضافة" }}
                     </p>
                     <div v-if="!isReferralMode" class="rounded-xl border border-teal-200 bg-teal-50 p-4" data-register-amount-field>
-                      <label for="invoice-work-register-amount" class="block text-sm font-semibold text-teal-900 mb-2">المبلغ المدفوع في السجل · د.ع</label>
+                      <label for="invoice-work-register-amount" class="block text-sm font-semibold text-teal-900 mb-2">المبلغ المدفوع في السجل · {{ region.currency_code }}</label>
                       <InputNumber inputId="invoice-work-register-amount" v-model="record.work_register_amount" :min="0" :max="1000000000000" :maxFractionDigits="0" placeholder="أدخل مبلغ السجل" class="w-full" aria-describedby="invoice-work-register-hint" />
                       <p id="invoice-work-register-hint" class="mt-2 text-xs leading-5 text-teal-800">مبلغ تدخله يدوياً ويظهر مقابل اسم المريض في سجل العمل فقط. لا يدخل في حسابات الفاتورة أو مدفوعاتها أو طباعتها.</p>
                     </div>
@@ -604,11 +604,11 @@
                       <label class="block text-sm">اسأل المريض قبل الاستبدال
                         <select v-model="loyaltyKey" class="block w-full rounded-lg border p-2 mt-2">
                           <option value="">بدون استبدال نقاط</option>
-                          <option v-for="r in loyalty.rewards" :key="r.key" :value="r.key" :disabled="loyalty.balance < r.points || r.discount_amount > discountedTotal + loyaltyDiscount">{{r.label_ar}} — {{r.points}} نقطة مقابل {{r.discount_amount}} د.ع {{loyalty.balance < r.points ? '(الرصيد غير كافٍ)' : ''}}</option>
+                          <option v-for="r in loyalty.rewards" :key="r.key" :value="r.key" :disabled="loyalty.balance < r.points || r.discount_amount > discountedTotal + loyaltyDiscount">{{r.label_ar}} — {{r.points}} نقطة مقابل {{r.discount_amount}} {{ region.currency_code }} {{loyalty.balance < r.points ? '(الرصيد غير كافٍ)' : ''}}</option>
                         </select>
                       </label>
                       <p v-if="!loyalty.rewards?.length" class="text-sm mt-2">لا توجد مكافآت بخصم مالي. تُضاف من إعدادات الولاء.</p>
-                      <p v-if="loyaltyDiscount" class="font-bold mt-2">خصم الولاء: {{loyaltyDiscount}} د.ع</p>
+                      <p v-if="loyaltyDiscount" class="font-bold mt-2">خصم الولاء: {{loyaltyDiscount}} {{ region.currency_code }}</p>
                       <p class="text-xs mt-2">تُخصم النقاط عند حفظ الفاتورة فقط، ويُعاد فحص الرصيد عند الحفظ.</p>
                     </template>
                     <p v-else>برنامج الولاء غير مفعّل لهذا المختبر.</p>
@@ -689,7 +689,7 @@
                 <div class="mt-6 pt-5 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div class="flex flex-col gap-1 p-4 bg-gradient-to-br from-primary-50 to-teal-50 rounded-xl border border-primary-100">
                     <span class="text-xs font-medium text-primary-700">{{ t("Total") }}</span>
-                    <span class="text-2xl font-bold text-primary-700 tabular-nums">{{ record.total || 0 }}</span>
+                    <span class="text-2xl font-bold text-primary-700 tabular-nums">{{ record.total || 0 }} {{ region.currency_code }}</span>
                   </div>
                   <div class="flex flex-col gap-1 p-4 bg-gradient-to-br from-green-50 to-emerald-50 rounded-xl border border-green-100">
                     <span class="text-xs font-medium text-green-700">{{ t("paid") }}</span>
@@ -753,6 +753,9 @@
 </template>
 
 <script>
+import { useLabSettingsStore } from '@/store/modules/labSettings';
+import { phoneLength } from '@/utils/labRegion';
+import { localPatientPhone, validPatientPhone, formatPatientPhone } from '@/utils/patientPhone';
 import { beginLatestRequest, cancelLatestRequest } from "@/utils/latestRequest";
 import { selectedInvoiceItems, selectionOrder, nextSelectionPosition } from "@/utils/invoiceSelectionOrder";
 import { withDefaultResults } from "@/utils/defaultTestResults";
@@ -836,6 +839,9 @@ export default {
     Dialog,
   },
   computed: {
+    region() { return useLabSettingsStore().settings; },
+    dial() { return this.region.dial_code || '964'; },
+    digits() { return phoneLength(this.dial); },
     selectionRecord() { return { tests: this.selectedTests, cultures: this.selectedCultures, test_groups: this.selectedtestGroups, packages: this.selectedPackages }; },
     orderedSelections() { return selectedInvoiceItems(this.selectionRecord); },
     isReferralMode() { return this.$route.path.startsWith("/referral-portal"); },
@@ -1066,7 +1072,7 @@ export default {
       if (!this.isEditMode && this.responseData?.id && String(this.responseData.id) !== String(p.id)) this.resetDraft();
       this.isPatientNameDropdownShow = false;
       this.responseData = p;
-      // strip +964 prefix for display
+      // Display the local number beside the lab prefix.
       const ph = this.normalizeLocalPhone(p.phone);
       Object.assign(this.patientStore.record, p, { phone: ph });
     },
@@ -1079,14 +1085,8 @@ export default {
       else if (value == 2) this.patientStore.record.title_id_fk = 2;
       else this.patientStore.record.title_id_fk = '';
     },
-    // Single source of truth for turning any stored/typed form of an Iraqi number
-    // (+964…, 00964…, 964…, 07…) into the local 10-digit form the input expects.
     normalizeLocalPhone(raw) {
-      let digits = String(raw ?? "").replace(/[^0-9]/g, "");
-      if (digits.startsWith("00964")) digits = digits.slice(5);
-      else if (digits.startsWith("964")) digits = digits.slice(3);
-      if (digits.startsWith("0")) digits = digits.slice(1);
-      return digits;
+      return localPatientPhone(raw, this.dial);
     },
     onPatientPhoneInput(e) {
       this.patientStore.record.phone = this.normalizeLocalPhone(e.target.value);
@@ -1129,7 +1129,11 @@ export default {
         return false;
       }
       pr.gender_id_fk = pr.gender_type_id_fk;
-      pr.phone_number = pr.phone ? `+964${pr.phone}` : "";
+      if (!validPatientPhone(pr.phone, this.dial)) {
+        this.alertError('رقم الهاتف يجب أن يتكون من ' + this.digits + ' أرقام بعد مفتاح الدولة');
+        return false;
+      }
+      pr.phone_number = formatPatientPhone(pr.phone, this.dial);
       if (this.isReferralMode) {
         this.record.patient_id_fk = null;
         this.record.inline_patient = { ...pr };

@@ -1,4 +1,5 @@
 <script setup>
+import { whatsappPhone } from "@/utils/patientPhone";
 import SearchFeedback from "@/components/SearchFeedback.vue";
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from "vue";
 import { useRouter } from "vue-router";
@@ -107,8 +108,7 @@ const cannotAccess = (roles) => !canAccess(roles);
 
 // Format currency
 const formatCurrency = (value) => {
-  if (!value && value !== 0) return "0";
-  return new Intl.NumberFormat("en-US").format(value);
+  return new Intl.NumberFormat("en-US").format(value || 0) + " " + labSettingsStore.settings.currency_code;
 };
 
 // Use the payment status returned by the invoice API, refreshed after payments.
@@ -301,11 +301,9 @@ const sendWhatsUp = (data) => {
   const url = `${appBaseUrl}/invoice/${data.id}`;
   const message = `اهلا بكم في مختبر ${labName} عزيزي ${patientName} يمكنك الحصول على الفاتورة من خلال الضغط على الرابط ادناه \n\n${url}`;
   const encodedMessage = encodeURIComponent(messageTemplate(labSettingsStore.settings.whatsapp_invoice_message, {lab_name:labName,patient_name:patientName,invoice_number:data.id,link:url}, message));
-  let phoneNumber = data?.patient?.phone;
-  if (phoneNumber?.startsWith("0")) {
-    phoneNumber = phoneNumber.substring(1);
-  }
-  const whatsAppUrl = `https://wa.me/+964${phoneNumber}?text=${encodedMessage}`;
+  const phoneNumber = whatsappPhone(data?.patient?.phone || data?.patient?.phone_number, labSettingsStore.settings.dial_code);
+  if (!phoneNumber) return window.alert("أضف رقم هاتف صحيح للمريض أولاً.");
+  const whatsAppUrl = `https://wa.me/${phoneNumber}?text=${encodedMessage}`;
   window.open(whatsAppUrl, "_blank");
 };
 
