@@ -2,7 +2,7 @@ import { ref, computed, onUnmounted, provide } from "vue";
 import { $http } from "@/plugins/axios";
 
 export function useManualResults(record, flush, finish) {
-  const mapped = ref([]), enabled = ref(false), rows = ref([]), choices = ref({}), error = ref("");
+  const heldPanels = ref([]), mapped = ref([]), enabled = ref(false), rows = ref([]), choices = ref({}), error = ref("");
   const busy = ref(false), unmapped = ref(false), review = ref(false), confirmed = ref(false);
   const selected = computed(() => Object.values(choices.value));
   const id = item => Number(item.test_id_fk || item.id);
@@ -19,8 +19,11 @@ export function useManualResults(record, flush, finish) {
     if (loading || busy.value || stopped) return;
     loading = true;
     try {
-      const {data} = await $http.post("/manual-results/options?silent=1", identity());
+      const requested = identity();
+      const {data} = await $http.post("/manual-results/options?silent=1", requested);
       if (stopped || busy.value) return;
+      if (JSON.stringify(requested) !== JSON.stringify(identity())) { heldPanels.value = []; return; }
+      heldPanels.value = data.enabled ? data.held_panels || [] : [];
       enabled.value = !!data.enabled;
       unmapped.value = !!data.unmapped;
       rows.value = data.rows || [];
@@ -35,6 +38,7 @@ export function useManualResults(record, flush, finish) {
         }
       }
     } catch (e) {
+      heldPanels.value = [];
       error.value = e.response?.data?.message || "تعذر تحديث قائمة الأجهزة";
     } finally { loading = false; }
   }
@@ -85,6 +89,6 @@ export function useManualResults(record, flush, finish) {
     }
   }
   provide("manualDevice", {enabled,options,pick,current,available:item=>open(item) && mapped.value.includes(id(item))});
-  return {selected,current,start,show,save,busy,error,unmapped,review,confirmed,
+  return {heldPanels,selected,current,start,show,save,busy,error,unmapped,review,confirmed,
     target:r => tests.value.find(t=>id(t)===Number(r.test_id))?.name};
 }

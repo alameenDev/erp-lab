@@ -30,6 +30,13 @@
           </button>
         </div>
       </div>
+      <div v-for="panel in heldPanels" :key="'review-'+panel.id" dir="rtl" role="status"
+           class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 print:hidden">
+        <strong>CBC · للمراجعة فقط · لم تُربط بالفاتورة</strong>
+        <div><bdi>{{ panel.device }} · #{{ panel.id }} · {{ panel.received_at }} · Sample: {{ panel.sample }}</bdi></div>
+        <div v-if="panel.flags"><bdi>{{ panel.flags }}</bdi></div>
+        <div>{{ panel.hold }}</div>
+      </div>
       <div v-if="deviceDraft.length || deviceUnmapped || deviceError" dir="rtl" class="flex flex-wrap items-center justify-center gap-3 bg-teal-50 p-2 text-sm print:hidden">
         <span v-if="deviceUnmapped">تحليل جديد يحتاج ربطاً من إعدادات المختبر ← ربط تحاليل الأجهزة</span>
         <span v-if="deviceError" role="alert" class="text-red-700">{{ deviceError }}</span>
@@ -1727,7 +1734,7 @@ const manual = useManualResults(updateResultRecord, async () => {
   window.location.reload();
 });
 const {selected: deviceDraft, review: deviceReview, confirmed: deviceChecked, busy: deviceBusy,
-  unmapped: deviceUnmapped, error: deviceError} = manual;
+  heldPanels, unmapped: deviceUnmapped, error: deviceError} = manual;
 
 const saveTestRow = async (item) => {
   if (deviceDraft.value.length) return manual.show();

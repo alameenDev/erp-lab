@@ -126,6 +126,28 @@ final class LabBasketTest extends TestCase
         ],['X-Device-Token'=>$device->api_token])->assertStatus($http);
     }
 
+    public function test_held_platelet_warning_is_visible_only_for_matching_barcode_and_not_selectable(): void
+    {
+        [$body]=$this->setupBasket();
+        $this->putJson(self::MANUAL.'settings',['enabled'=>true])->assertOk();
+        $row=$body['items'][2];
+        foreach (['47','000047'] as $sample) {
+            $item=$row;
+            $item['sample']=$sample;
+            $item['raw']=preg_replace('/(OBR\\|[^|]*\\|[^|]*\\|)[^|]*/','${1}'.$sample,$row['raw'])
+                ."OBX|28|IS|13401^PLT Abnormal Distribution^99MRC||T||||||F\r";
+            $lines=explode("\r",$item['raw']);
+            $head=explode('|',$lines[0]);
+            $head[6]='';
+            $lines[0]=implode('|',$head);
+            $item['client_id']=hash('sha256',implode("\r",$lines));
+            $this->ingest($item)->assertJsonPath('receipts.0.held',true);
+        }
+        $this->postJson(self::MANUAL.'options',$body)->assertOk()->assertJsonCount(0,'rows')
+            ->assertJsonCount(1,'held_panels')->assertJsonPath('held_panels.0.sample','000047')
+            ->assertJsonPath('held_panels.0.flags','PLT Abnormal Distribution: T');
+    }
+
     public function test_manual_queue_is_opt_in_atomic_and_preserves_panel_and_originals(): void
     {
         [$body,$rel,$invoice,$lab]=$this->setupBasket();
