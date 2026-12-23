@@ -204,6 +204,14 @@ final class ManualDeviceController extends DeviceResultController
                     || ($item['result'] ?? '')!=='' || !empty($item['content']['bridge_cbc'])) continue;
                 $ids[] = $id;
             }
+            // Held panels may have no mapping yet. Never expose them as selectable rows.
+            $cbc = $devices->filter(fn($d)=>$d->bridgeSettings()['adapter']===DH::ADAPTER);
+            $heldPanels = DB::table('manual_device_readings')
+                ->where('lab_id',$lab)->whereIn('device_id',$cbc->keys()->all())
+                ->where('adapter',DH::ADAPTER)->whereNull('applied_at')->whereNotNull('hold')
+                ->where('sample',$in['barcode'])->orderByDesc('id')
+                ->get(['id','sample','device','received_at','hold','flags'])
+                ->filter(fn($r)=>(string)$r->sample===$in['barcode'])->values();
             $q = $this->entries($lab)->whereNull('r.applied_at')->whereNull('r.hold')
                 ->whereIn('r.device_id',$devices->keys()->all());
             $unmapped = (clone $q)->whereNull('m.test_id')->exists();
@@ -224,7 +232,7 @@ final class ManualDeviceController extends DeviceResultController
             }
             $mapped = Mapping::whereIn('device_id',$devices->keys()->all())->whereIn('test_id',$ids)
                 ->distinct()->pluck('test_id');
-            return $this->reply(['enabled'=>true,'rows'=>$rows,'mapped'=>$mapped,'unmapped'=>$unmapped]);
+            return $this->reply(['enabled'=>true,'rows'=>$rows,'mapped'=>$mapped,'unmapped'=>$unmapped,'held_panels'=>$heldPanels]);
         });
     }
 
