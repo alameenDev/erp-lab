@@ -43,6 +43,7 @@ final class ManualDeviceController extends DeviceResultController
         $id = app(AccountAccess::class)->tenantId($u);
         if (!Inbox::available($id)) return $this->reply(['available'=>false]);
         return $this->reply(['available'=>true,'enabled'=>Inbox::enabled($id),
+            'barcode_drafts'=>(bool)DB::table('manual_device_settings')->where('lab_id',$id)->value('barcode_drafts'),
             'manage'=>(int)$u->role_id===2 || $u->can('lab settings edit'),
             'edit'=>$u->hasPermissionTo('devices edit'),'view'=>$u->hasPermissionTo('devices view')]);
     }
@@ -52,8 +53,9 @@ final class ManualDeviceController extends DeviceResultController
         $u = $r->user();
         abort_unless((int)$u->role_id===2 || $u->can('lab settings edit'),403);
         $id = $this->tenant(app(AccountAccess::class)->tenantId($u));
-        $r->validate(['enabled'=>'required|boolean']);
+        $r->validate(['enabled'=>'required|boolean','barcode_drafts'=>'sometimes|boolean']);
         DB::table('manual_device_settings')->upsert([['lab_id'=>$id,'enabled'=>$r->boolean('enabled'),
+            'barcode_drafts'=>$r->boolean('enabled') && $r->boolean('barcode_drafts'),
             'updated_by'=>$u->id,'updated_at'=>now()]],['lab_id']);
         return $this->profile($r);
     }
@@ -82,16 +84,59 @@ final class ManualDeviceController extends DeviceResultController
             $d = LabDevice::with('lab')->where('lab_id_fk',$lab)->lockForUpdate()->findOrFail($source->id);
             abort_unless(hash_equals($d->api_token,$source->api_token),401);
             $this->checkDevice($d,$data['adapter']);
-            $receipts = [];
+            $fresh = $receipts = [];
             foreach ($data['items'] as $item) {
                 $item = array_intersect_key($item,array_flip(['client_id','raw','sample','name','value','unit','flags',
                     'reference_range','received','batch_hash','occurrence','line','checksum_verified']));
-                $receipts[] = Inbox::capture($d,$item+['device_id'=>$d->id,'adapter'=>$data['adapter']]);
+                $receipts[] = Inbox::capture($d,$item+['device_id'=>$d->id,'adapter'=>$data['adapter']],$fresh);
+            }
+            if ($fresh && DB::table('manual_device_settings')->where('lab_id',$lab)->value('barcode_drafts')) {
+                foreach ($this->entries($lab)->whereIn('r.id',$fresh)->whereNotNull('m.test_id')->get() as $row) {
+                    try {
+                        // A failed draft rolls back to a savepoint, preserving the inbox receipt.
+                        DB::transaction(fn() => $this->barcodeDraft($lab,$d,$row));
+                    } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $e) {
+                        if (!in_array($e->getStatusCode(),[404,409,422],true)) throw $e;
+                        logger()->info('Barcode draft deferred',['lab'=>$lab,'reading'=>$row->id,'status'=>$e->getStatusCode()]);
+                    }
+                }
             }
             $d->update(['last_seen_at'=>now(),'status'=>'online']);
             return $this->reply(['protocol'=>'manual-v1','device_id'=>$d->id,'device'=>$d->name,
                 'lab_id'=>$lab,'lab'=>$d->lab->name,'receipts'=>$receipts]);
         },3);
+    }
+
+    private function barcodeDraft(int $lab, LabDevice $device, object $row): void
+    {
+        $barcode = (string)$row->sample;
+        if (!preg_match('/^[A-Za-z0-9_-]{1,50}$/D',$barcode) || $row->hold || $row->applied_at) return;
+        $target = (int)$row->mapped_id;
+        $item = json_decode($row->payload,true,flags:JSON_THROW_ON_ERROR);
+        if ($row->adapter === BC::ADAPTER && empty($item['checksum_verified'])) return;
+        $tenant = app(AccountAccess::class)->tenantUserIds($device->lab);
+        $candidate = \App\Models\Invoice::whereIn('lab_id_fk',$tenant)->where('barcode',$barcode)
+            ->lockForUpdate()->first();
+        if (!$candidate) return;
+        $invoice = BC::invoice($device,$barcode,$candidate->id,(int)$candidate->patient_id_fk);
+        if ($row->related && Inbox::readings($lab)->where('related',$row->related)
+            ->where('invoice_id','!=',$invoice->id)->lockForUpdate()->first()) return;
+        // Never choose a winner among competing deliveries for the same assay.
+        $other = $this->entries($lab)->where('r.sample',$barcode)->where('r.id','!=',$row->id)
+            ->where(function ($q) use ($row,$target) {
+                $q->where('m.test_id',$target)->orWhere('r.test_id',$target)
+                    ->orWhere(fn($q)=>$q->where('r.device_id',$row->device_id)->where('r.name',$row->name));
+            })->lockForUpdate()->first();
+        if ($other) return;
+        $data = ['items'=>[['test_id'=>$target]+$item],'barcode'=>$barcode,
+            'submission_id'=>(string)Str::uuid(),'reason'=>'Automatic draft: exact analyzer barcode'];
+        $selection = app(LabBasket::class)->prepare($invoice,[$device->id=>$device],$data,true);
+        if ($selection[0]['sample'] !== $barcode) return;
+        $result = LabBasket::write($invoice,$selection,$data,null)[0];
+        $changed = Inbox::readings($lab)->where('id',$row->id)->whereNull('applied_at')->whereNull('hold')
+            ->update(['invoice_id'=>$invoice->id,'test_id'=>$target,'result_id'=>$result['id'],
+                'operator'=>'Auto · Barcode','applied_at'=>now()]);
+        abort_unless($changed===1,409);
     }
 
     private function entries(int $lab)
