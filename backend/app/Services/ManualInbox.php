@@ -118,7 +118,7 @@ final class ManualInbox
         if (!hash_equals($row->delivery,$data['delivery'])) return;
         if (empty($data['hold'])) $data = self::classify($device,$row->adapter,$data);
         if (!empty($data['hold'])) return;
-        self::readings($device->lab_id_fk)->where('id',$row->id)->whereNull('applied_at')->whereNotNull('hold')
+        self::readings($device->lab_id_fk)->where('id',$row->id)->whereNull('applied_at')->whereNull('archived_at')->whereNotNull('hold')
             ->update(['hold'=>null,'source_key'=>$data['source_key'],'flags'=>$data['flags']]);
     }
 
