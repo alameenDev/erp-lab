@@ -135,6 +135,8 @@ final class ManualDeviceController extends DeviceResultController
             'submission_id'=>(string)Str::uuid(),'reason'=>'Automatic draft: exact analyzer barcode'];
         $selection = app(LabBasket::class)->prepare($invoice,[$device->id=>$device],$data,true);
         if ($selection[0]['sample'] !== $barcode) return;
+        // Sample-quality alerts always need a person, even with an exact barcode.
+        if (!empty($selection[0]['meta']['dh3x_review'])) return;
         $result = LabBasket::write($invoice,$selection,$data,null)[0];
         $changed = Inbox::readings($lab)->where('id',$row->id)->whereNull('applied_at')->whereNull('hold')
             ->update(['invoice_id'=>$invoice->id,'test_id'=>$target,'result_id'=>$result['id'],
@@ -242,6 +244,14 @@ final class ManualDeviceController extends DeviceResultController
             $devices = LabDevice::with('lab')->where('lab_id_fk',$lab)->get()->keyBy('id')
                 ->filter(fn($d)=>in_array($d->bridgeSettings()['adapter'],Inbox::MODELS,true));
             if ($devices->isEmpty()) return $this->reply(['enabled'=>true,'rows'=>[]]);
+            // Readings held by older alert rules become selectable without resending the sample.
+            $cbc = $devices->filter(fn($d)=>$d->bridgeSettings()['adapter']===DH::ADAPTER);
+            foreach (Inbox::readings($lab)->whereIn('device_id',$cbc->keys()->all())->where('adapter',DH::ADAPTER)
+                ->whereNull('applied_at')->whereNotNull('hold')->where('sample',$in['barcode'])
+                ->orderByDesc('id')->limit(10)->get()->groupBy('device_id') as $id=>$held) {
+                $locked = LabDevice::with('lab')->where('lab_id_fk',$lab)->lockForUpdate()->findOrFail($id);
+                foreach ($held as $row) Inbox::recheck($locked,$row);
+            }
             $invoice = BC::invoice($devices->first(),$in['barcode'],$in['invoice_id'],$in['patient_id']);
             $ids = [];
             foreach (BC::targets($invoice) as $id=>$matches) {
@@ -253,7 +263,6 @@ final class ManualDeviceController extends DeviceResultController
                 $ids[] = $id;
             }
             // Held panels may have no mapping yet. Never expose them as selectable rows.
-            $cbc = $devices->filter(fn($d)=>$d->bridgeSettings()['adapter']===DH::ADAPTER);
             $heldPanels = DB::table('manual_device_readings')
                 ->where('lab_id',$lab)->whereIn('device_id',$cbc->keys()->all())
                 ->where('adapter',DH::ADAPTER)->whereNull('applied_at')->whereNotNull('hold')
@@ -274,7 +283,9 @@ final class ManualDeviceController extends DeviceResultController
                 $row->test_id = $row->mapped_id;
                 if ($row->adapter===DH::ADAPTER) {
                     $item = json_decode($row->payload,true,flags:JSON_THROW_ON_ERROR);
-                    $row->panel = LabBasket::parsePanel($item,true)['rows'];
+                    $panel = LabBasket::parsePanel($item,true);
+                    $row->panel = $panel['rows'];
+                    $row->alerts = $panel['meta']['dh3x_review'];
                 }
                 $rows[] = $this->showEntry($row);
             }
@@ -291,7 +302,7 @@ final class ManualDeviceController extends DeviceResultController
         $in = $this->identity($request) + $request->validate([
             'confirmed'=>'required|accepted','items'=>'required|array|list|min:1|max:50',
             'items.*.id'=>'required|integer|min:1|distinct','items.*.test_id'=>'required|integer|min:1|distinct',
-            'items.*.value'=>'required|string|max:500',
+            'items.*.value'=>'required|string|max:500','alerts_reviewed'=>'sometimes|boolean',
         ]);
         return DB::transaction(function () use ($in,$lab,$user) {
             abort_unless(Inbox::enabled($lab,true),409,'الاختيار اليدوي متوقف.');
@@ -318,6 +329,11 @@ final class ManualDeviceController extends DeviceResultController
             $invoice = BC::invoice(reset($devices),$in['barcode'],$in['invoice_id'],$in['patient_id']);
             $data = ['items'=>$items,'submission_id'=>(string)Str::uuid(),'reason'=>'Manual selection: sample and patient checked']+$in;
             $selection = app(LabBasket::class)->prepare($invoice,$devices,$data,true);
+            $alerts = collect($selection)->flatMap(fn($s)=>$s['meta']['dh3x_review'] ?? [])->unique()->implode(' • ');
+            if ($alerts !== '') {
+                abort_unless(!empty($in['alerts_reviewed']),422,'الجهاز نبّه: '.$alerts.'. افحص العينة وأكّد المراجعة قبل الحفظ.');
+                $data['reason'] .= '; analyzer alerts reviewed: '.$alerts;
+            }
             app(AuditTrail::class)->watchInvoice($invoice->id);
             $results = LabBasket::write($invoice,$selection,$data,$user->id);
             foreach ($rows as $i=>$row) {
