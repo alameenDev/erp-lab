@@ -114,6 +114,8 @@ final class MadinaDh3x
 
         $order = null;
         $rows = $images = $details = $comments = $holds = $seen = [];
+        $blocked = [];
+        $obx = 0;
         foreach (array_slice($lines, 1) as $line) {
             if ($line === '') continue;
             $r = explode('|', $line);
@@ -136,6 +138,7 @@ final class MadinaDh3x
                 continue;
             }
             if (!$order || $r[0] !== 'OBX' || count($r) < 12) throw new InvalidArgumentException('Unexpected DH3x segment');
+            ++$obx;
             $ident = explode('^', $r[3]);
             $code = $ident[0];
             $name = $ident[1] ?? '';
@@ -166,7 +169,11 @@ final class MadinaDh3x
                 // Raised flags stay visible to the reviewer; F means "not raised".
                 if ($r[5] === 'T') $comments[] = ['scope'=>'flag','code'=>substr($code, 0, 40),'text'=>mb_substr($name.': T', 0, 220)];
             } else {
-                $holds['flags'] = 'تنبيه أو حقل إضافي من الجهاز؛ تحقق من العينة قبل إعادة الإرسال.';
+                // The basket rejects the whole preview. Return a bounded locator, never
+                // free text, patient identifiers, values or embedded image data.
+                $id = preg_match('/^[0-9]{1,5}(?:-[0-9])?$/D', $code) ? $code : '?';
+                $state = $r[2] === 'IS' && in_array($r[5], ['T','F'], true) ? '='.$r[5] : '';
+                $blocked[] = "OBX#{$obx}:{$id}{$state}";
                 $comments[] = ['scope'=>'sample','code'=>substr($code, 0, 40),'text'=>mb_substr($name.': '.$r[5], 0, 220)];
             }
         }
@@ -177,6 +184,11 @@ final class MadinaDh3x
             foreach ($row as $key => $value) {
                 if (($data['parsed_results'][$i][$key] ?? null) !== $value) throw new InvalidArgumentException('DH3x result differs from original');
             }
+        }
+        if ($blocked) {
+            $extra = count($blocked) > 4 ? ' (+'.(count($blocked)-4).')' : '';
+            $holds['flags'] = 'تنبيه أو حقل غير معرّف: '.implode(' / ', array_slice($blocked, 0, 4)).$extra
+                .' — راجع تنبيهات العينة على الجهاز قبل الإرسال.';
         }
         if (count($rows) !== count(self::TESTS)) $holds['count'] = 'عدد حقول CBC غير مكتمل.';
         $missing = array_diff(array_values(self::IMAGES), array_keys($images));
