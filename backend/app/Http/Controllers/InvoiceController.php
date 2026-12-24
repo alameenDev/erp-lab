@@ -2143,6 +2143,15 @@ class InvoiceController extends Controller
         }
 
         $invoiceJson = $this->transformInvoice($invoice, true, false);
+        // Analyzer alerts are for laboratory staff, not the patient's copy.
+        $staffOnly = static function (array $data) use (&$staffOnly): array {
+            unset($data['review_messages'], $data['review_required']);
+            return array_map(static function ($value) use (&$staffOnly) {
+                if ($value instanceof \Illuminate\Support\Collection) $value = $value->all();
+                return is_array($value) ? $staffOnly($value) : $value;
+            }, $data);
+        };
+        $invoiceJson = $staffOnly($invoiceJson);
 
         // Strip financial data for public access
         unset(

@@ -5,6 +5,7 @@ export function useManualResults(record, flush, finish) {
   const heldPanels = ref([]), mapped = ref([]), enabled = ref(false), rows = ref([]), choices = ref({}), error = ref("");
   const busy = ref(false), unmapped = ref(false), review = ref(false), confirmed = ref(false);
   const selected = computed(() => Object.values(choices.value));
+  const alerts = computed(() => [...new Set(selected.value.flatMap(r => r.alerts || []))]);
   const id = item => Number(item.test_id_fk || item.id);
   const current = item => choices.value[id(item)];
   const tests = computed(() => {
@@ -79,7 +80,7 @@ export function useManualResults(record, flush, finish) {
     try {
       const items = selected.value.map(({id,test_id,value}) => ({id,test_id,value}));
       await flush();
-      const {data} = await $http.post("/manual-results/apply", {...identity(),items,confirmed:true});
+      const {data} = await $http.post("/manual-results/apply", {...identity(),items,confirmed:true,alerts_reviewed:alerts.value.length > 0});
       if (data.applied !== items.length || data.invoice_id !== record.value.id) throw Error("أعد فتح الفاتورة للتحقق من الحفظ.");
       finish();
     } catch (e) {
@@ -89,6 +90,6 @@ export function useManualResults(record, flush, finish) {
     }
   }
   provide("manualDevice", {enabled,options,pick,current,available:item=>open(item) && mapped.value.includes(id(item))});
-  return {heldPanels,selected,current,start,show,save,busy,error,unmapped,review,confirmed,
+  return {alerts,heldPanels,selected,current,start,show,save,busy,error,unmapped,review,confirmed,
     target:r => tests.value.find(t=>id(t)===Number(r.test_id))?.name};
 }

@@ -95,6 +95,36 @@ final class ManualInbox
         $receipt = ['client_id'=>$item['client_id']];
         $prior = self::readings($lab)->where('device_id',$device->id)->where('delivery',$data['delivery'])->first();
         if ($prior) return $receipt + ['id'=>$prior->id,'held'=>(bool)$prior->hold];
+        $data = self::classify($device,$kind,$data);
+        $item['sample_number'] = $data['number'];
+        $item['measurement_time'] = $data['time'];
+        unset($data['time'],$data['number']);
+        $id = DB::table('manual_device_readings')->insertGetId($data + [
+            'lab_id'=>$lab,'device_id'=>$device->id,'adapter'=>$kind,'device'=>$device->name,
+            'payload'=>json_encode($item,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),'received_at'=>now(),
+        ]);
+        if ($fresh !== null && empty($data['hold'])) $fresh[] = $id;
+        return $receipt + ['id'=>$id,'held'=>!empty($data['hold'])];
+    }
+
+    /** Re-check a stored original with current rules. Damaged or incomplete frames stay held. */
+    public static function recheck(LabDevice $device, object $row): void
+    {
+        try {
+            $data = self::parse($device,json_decode($row->payload,true,flags:JSON_THROW_ON_ERROR));
+        } catch (HttpExceptionInterface) {
+            return;
+        }
+        if (!hash_equals($row->delivery,$data['delivery'])) return;
+        if (empty($data['hold'])) $data = self::classify($device,$row->adapter,$data);
+        if (!empty($data['hold'])) return;
+        self::readings($device->lab_id_fk)->where('id',$row->id)->whereNull('applied_at')->whereNotNull('hold')
+            ->update(['hold'=>null,'source_key'=>$data['source_key'],'flags'=>$data['flags']]);
+    }
+
+    /** Called with device row locked. */
+    private static function classify(LabDevice $device, string $kind, array $data): array
+    {
         $data['source_key'] = null;
         if (empty($data['hold'])) {
             $unit = $kind === BC::ADAPTER ? Mapping::bcUnit($data['unit']) : trim($data['unit']);
@@ -116,14 +146,6 @@ final class ManualInbox
             $column = $kind === DH::ADAPTER ? 'instrument_metadata->dh3x_identity' : 'delivery_id';
             if ($device->deviceResults()->where($column,$data['delivery'])->exists()) $data['hold']='سبق استلامها عبر الربط القديم';
         }
-        $item['sample_number'] = $data['number'];
-        $item['measurement_time'] = $data['time'];
-        unset($data['time'],$data['number']);
-        $id = DB::table('manual_device_readings')->insertGetId($data + [
-            'lab_id'=>$lab,'device_id'=>$device->id,'adapter'=>$kind,'device'=>$device->name,
-            'payload'=>json_encode($item,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),'received_at'=>now(),
-        ]);
-        if ($fresh !== null && empty($data['hold'])) $fresh[] = $id;
-        return $receipt + ['id'=>$id,'held'=>!empty($data['hold'])];
+        return $data;
     }
 }

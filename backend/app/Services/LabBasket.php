@@ -40,6 +40,27 @@ final class LabBasket
         return compact('meta','sample','rows');
     }
 
+    /** Autosave stores an empty editor as {"html":"<p></p>","text":null}; that is not a result. */
+    public static function blankContent(mixed $content): bool
+    {
+        for ($i = 0; $i < 2 && is_string($content); $i++) {
+            $decoded = json_decode($content,true);
+            if ($decoded === null && trim($content) !== 'null') break;
+            $content = $decoded;
+        }
+        if ($content === null || $content === []) return true;
+        if (is_string($content)) $content = ['html'=>$content];
+        if (!is_array($content)) return false;
+        foreach ($content as $key=>$value) {
+            if ($value === null || $value === '' || $value === []) continue;
+            if (!in_array($key,['html','text'],true) || !is_string($value)
+                || preg_match('/<(?!\/?(?:p|br|div|span)\b)[a-z]/i',$value)) return false;
+            $plain = html_entity_decode(strip_tags($value),ENT_QUOTES|ENT_HTML5,'UTF-8');
+            if (preg_replace('/[\s\x{00A0}\x{200B}\x{FEFF}]+/u','',$plain) !== '') return false;
+        }
+        return true;
+    }
+
     private function panel(LabDevice $device, array $item, array $targets, bool $manual): array
     {
         $raw = $item['raw'];
@@ -55,8 +76,9 @@ final class LabBasket
         abort_unless(count($locations)===1,422,'CBC missing or repeated in invoice.');
         [$rel,$field,$idx,$items] = $locations[0];
         $old = $field ? $items[$idx] : $rel->toArray();
-        abort_if($rel->to_lab_id_fk || $rel->is_done || !empty($old['is_done']) || !empty($old['content'])
-            || !empty($old['fa50_reading']) || app(BridgeCbcService::class)->hasValues($old),422,'CBC already filled or closed.');
+        abort_if($rel->to_lab_id_fk || $rel->is_done || !empty($old['is_done']),422,'تحليل CBC مغلق أو محوّل لمختبر آخر. افتحه للتعديل أولاً.');
+        abort_if(!self::blankContent($old['content'] ?? null) || !empty($old['fa50_reading'])
+            || app(BridgeCbcService::class)->hasValues($old),422,'تحليل CBC يحتوي نتيجة سابقة.');
         $summary = ['value'=>(string)count($rows),'unit'=>'panel','name'=>'CBC',
             'alerts'=>array_column($meta['comments'],'text'),'review'=>true];
         return compact('rows','meta','sample','delivery','test','summary');

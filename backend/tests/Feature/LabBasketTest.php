@@ -126,26 +126,100 @@ final class LabBasketTest extends TestCase
         ],['X-Device-Token'=>$device->api_token])->assertStatus($http);
     }
 
-    public function test_held_platelet_warning_is_visible_only_for_matching_barcode_and_not_selectable(): void
+    /** Same frame with another sample ID and optional extra analyzer rows. */
+    private function panelItem(array $item, string $sample, string $extra = ''): array
+    {
+        $item['sample']=$sample;
+        $item['raw']=preg_replace('/(OBR\|[^|]*\|[^|]*\|)[^|]*/','${1}'.$sample,$item['raw']).$extra;
+        $lines=explode("\r",$item['raw']);
+        $head=explode('|',$lines[0]);
+        $head[6]='';
+        $lines[0]=implode('|',$head);
+        $item['client_id']=hash('sha256',implode("\r",$lines));
+        return $item;
+    }
+
+    private const PLATELETS = "OBX|28|IS|13502^Thrombopenia^99MRC||T||||||F\r";
+    private const QUALITY = "OBX|29|IS|13401^PLT Abnormal Distribution^99MRC||T||||||F\r";
+
+    public function test_quality_alert_is_selectable_but_needs_sample_review(): void
+    {
+        [$body,$rel]=$this->setupBasket();
+        $api=self::MANUAL;
+        // An exact barcode must not turn a quality alert into an automatic draft.
+        $this->putJson($api.'settings',['enabled'=>true,'barcode_drafts'=>true])->assertOk();
+        $this->ingest($this->panelItem($body['items'][2],'000047',self::PLATELETS.self::QUALITY))
+            ->assertJsonPath('receipts.0.held',false);
+        $this->assertDatabaseCount('device_results',0);
+        $rows=$this->postJson($api.'options',$body)->assertOk()->assertJsonCount(1,'rows')->assertJsonCount(0,'held_panels')
+            ->assertJsonPath('rows.0.alerts',['PLT Abnormal Distribution: T'])
+            ->assertJsonPath('rows.0.flags','Thrombopenia: T • PLT Abnormal Distribution: T')->json('rows');
+        $body['items']=$rows;
+        $body['confirmed']=true;
+        $this->postJson($api.'apply',$body)->assertUnprocessable();
+        $this->postJson($api.'apply',$body+['alerts_reviewed'=>false])->assertUnprocessable();
+        $this->assertDatabaseCount('device_results',0);
+        $this->postJson($api.'apply',$body+['alerts_reviewed'=>true])->assertOk();
+        $saved=DeviceResult::firstOrFail();
+        $this->assertStringContainsString('PLT Abnormal Distribution: T',$saved->instrument_metadata['assignment_reason']);
+        $this->assertNotNull($saved->instrument_metadata['applied_by']);
+        $content=$rel->fresh()->package_tests[2]['content'];
+        $this->assertContains('PLT Abnormal Distribution: T',$content['review_messages']);
+        $this->assertStringNotContainsString('Abnormal Distribution',$content['html']);
+        // The patient's public copy contains the values but not the analyzer alert.
+        $this->mock(\App\Services\ReportReadiness::class,fn($m)=>$m->shouldReceive('isReady')->andReturn(true));
+        $public=$this->getJson('/api/invoices/public/'.$body['invoice_id'])->assertOk()->getContent();
+        $this->assertStringContainsString('dh3x_histograms',$public);
+        $this->assertStringNotContainsString('Abnormal Distribution',$public);
+        $this->assertStringNotContainsString('Thrombopenia',$public);
+    }
+
+    public function test_descriptive_platelet_flag_needs_no_extra_step(): void
     {
         [$body]=$this->setupBasket();
         $this->putJson(self::MANUAL.'settings',['enabled'=>true])->assertOk();
-        $row=$body['items'][2];
-        foreach (['47','000047'] as $sample) {
-            $item=$row;
-            $item['sample']=$sample;
-            $item['raw']=preg_replace('/(OBR\\|[^|]*\\|[^|]*\\|)[^|]*/','${1}'.$sample,$row['raw'])
-                ."OBX|28|IS|13401^PLT Abnormal Distribution^99MRC||T||||||F\r";
-            $lines=explode("\r",$item['raw']);
-            $head=explode('|',$lines[0]);
-            $head[6]='';
-            $lines[0]=implode('|',$head);
-            $item['client_id']=hash('sha256',implode("\r",$lines));
-            $this->ingest($item)->assertJsonPath('receipts.0.held',true);
+        $this->ingest($this->panelItem($body['items'][2],'000047',self::PLATELETS));
+        $body['items']=$this->postJson(self::MANUAL.'options',$body)->assertJsonPath('rows.0.alerts',[])->json('rows');
+        $this->postJson(self::MANUAL.'apply',$body+['confirmed'=>true])->assertOk();
+    }
+
+    public function test_previously_held_alert_is_released_but_damaged_result_stays_held(): void
+    {
+        [$body]=$this->setupBasket();
+        $api=self::MANUAL;
+        $this->putJson($api.'settings',['enabled'=>true])->assertOk();
+        $this->ingest($this->panelItem($body['items'][2],'47',self::QUALITY));
+        $this->ingest($this->panelItem($body['items'][2],'000047',self::QUALITY));
+        $damaged=$this->panelItem($body['items'][2],'000047');
+        $damaged['raw']=str_replace('^PNG^','^BROKEN^',$damaged['raw']);
+        $this->ingest($this->panelItem($damaged,'000047'))->assertJsonPath('receipts.0.held',true);
+        \DB::table('manual_device_readings')->whereNull('hold')->update(['hold'=>'old rule','source_key'=>null]);
+        $this->postJson($api.'options',$body)->assertOk()->assertJsonCount(1,'rows')->assertJsonPath('rows.0.sample','000047')
+            ->assertJsonCount(1,'held_panels');
+        $this->assertDatabaseHas('manual_device_readings',['sample'=>'47','hold'=>'old rule']);
+    }
+
+    public function test_autosaved_blank_editor_does_not_block_a_late_cbc(): void
+    {
+        foreach ([null,[],'','{"html":"<p><\/p>","text":null}',['html'=>'<p></p>','text'=>null],['html'=>'<p>&nbsp;<br></p>'],'<p> </p>'] as $blank) {
+            $this->assertTrue(\App\Services\LabBasket::blankContent($blank),json_encode($blank));
         }
-        $this->postJson(self::MANUAL.'options',$body)->assertOk()->assertJsonCount(0,'rows')
-            ->assertJsonCount(1,'held_panels')->assertJsonPath('held_panels.0.sample','000047')
-            ->assertJsonPath('held_panels.0.flags','PLT Abnormal Distribution: T');
+        foreach ([['html'=>'<p>0</p>'],['html'=>'','text'=>'5'],['html'=>'<p><img src="x"></p>'],['html'=>'<table><tr><td></td></tr></table>'],
+            ['bridge_cbc'=>true],'12.5','typed',['html'=>['x']]] as $filled) {
+            $this->assertFalse(\App\Services\LabBasket::blankContent($filled),json_encode($filled));
+        }
+        [$body,$rel,$invoice]=$this->setupBasket();
+        $rel->delete();
+        $direct=InvoiceTestRel::create(['invoice_id_fk'=>$invoice->id,'test_id_fk'=>$body['items'][2]['test_id'],
+            'content'=>['html'=>'<p>قيمة يدوية</p>','text'=>null],'is_done'=>false]);
+        $this->putJson(self::MANUAL.'settings',['enabled'=>true])->assertOk();
+        $this->ingest($this->panelItem($body['items'][2],'000047'));
+        $body['items']=$this->postJson(self::MANUAL.'options',$body)->assertJsonCount(1,'rows')->json('rows');
+        $body['confirmed']=true;
+        $this->postJson(self::MANUAL.'apply',$body)->assertUnprocessable();
+        $direct->update(['content'=>['html'=>'<p></p>','text'=>null]]);
+        $this->postJson(self::MANUAL.'apply',$body)->assertOk();
+        $this->assertCount(21,$direct->fresh()->sub_tests);
     }
 
     public function test_manual_queue_is_opt_in_atomic_and_preserves_panel_and_originals(): void

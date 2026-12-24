@@ -26,13 +26,14 @@ final class MadinaDh3x
      * Interpretive flags that only describe an abnormal count or RBC size (e.g. 13301
      * Erythrocytosis, 15199-3 Microcytes). They are common in real patients, so they are kept
      * as review messages and do not hold the draft. Suspect/sample-quality flags (clumps,
-     * abnormal distribution, 13001 = T, anything unknown) still hold the result.
+     * abnormal distribution, 13001 = T, anything unknown) still hold automatic drafts. In manual
+     * selection they need an explicit sample review (dh3x_review) instead of blocking the invoice.
      */
     private const CLINICAL_FLAGS = [
         'leucocytosis', 'leukocytosis', 'leucopenia', 'leukopenia', 'neutrophilia', 'neutropenia',
         'lymphocytosis', 'lymphopenia', 'monocytosis', 'eosinophilia', 'basophilia',
         'erythrocytosis', 'anemia', 'anaemia', 'microcytosis', 'macrocytosis', 'microcytes', 'macrocytes',
-        'anisocytosis', 'hypochromia', 'thrombocytosis', 'thrombocytopenia',
+        'anisocytosis', 'hypochromia', 'thrombocytosis', 'thrombocytopenia', 'thrombopenia',
     ];
     private const DETAILS = ['02001','02002','02003','30525-0','09001','03001',
         '12001','12004','12002','12051','12052','12101','12102'];
@@ -113,7 +114,7 @@ final class MadinaDh3x
         }
 
         $order = null;
-        $rows = $images = $details = $comments = $holds = $seen = [];
+        $rows = $images = $details = $comments = $holds = $reviews = $seen = [];
         foreach (array_slice($lines, 1) as $line) {
             if ($line === '') continue;
             $r = explode('|', $line);
@@ -165,6 +166,9 @@ final class MadinaDh3x
             } elseif ($r[2] === 'IS' && in_array($r[5], ['T', 'F'], true) && in_array(strtolower(trim($name)), self::CLINICAL_FLAGS, true)) {
                 // Raised flags stay visible to the reviewer; F means "not raised".
                 if ($r[5] === 'T') $comments[] = ['scope'=>'flag','code'=>substr($code, 0, 40),'text'=>mb_substr($name.': T', 0, 220)];
+            } elseif ($manual && $r[2] === 'IS' && in_array($r[5], ['T', 'F'], true)) {
+                $reviews[] = $text = mb_substr($name.': '.$r[5], 0, 220);
+                $comments[] = ['scope'=>'review','code'=>substr($code, 0, 40),'text'=>$text];
             } else {
                 $holds['flags'] = 'تنبيه أو حقل إضافي من الجهاز؛ تحقق من العينة قبل إعادة الإرسال.';
                 $comments[] = ['scope'=>'sample','code'=>substr($code, 0, 40),'text'=>mb_substr($name.': '.$r[5], 0, 220)];
@@ -187,7 +191,7 @@ final class MadinaDh3x
         $data['parsed_results'] = $rows;
         $data['instrument_metadata'] = ['adapter'=>self::ADAPTER, 'warnings'=>array_values($holds),
             'comments'=>$comments, 'orders'=>[$order + ['details'=>$details]],
-            'dh3x_histograms'=>$images, 'dh3x_hold'=>!empty($holds),
+            'dh3x_histograms'=>$images, 'dh3x_hold'=>!empty($holds), 'dh3x_review'=>$reviews,
             'dh3x_identity'=>hash('sha256', implode("\r", $lines))];
 
         return $data;

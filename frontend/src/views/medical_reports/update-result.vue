@@ -58,7 +58,11 @@
             </div>
           </div>
           <p v-if="deviceError" role="alert" class="text-red-700">{{ deviceError }}</p>
-          <label class="block my-4"><input type="checkbox" v-model="deviceChecked" :disabled="deviceBusy"/> تحققت من هوية المريض وكل عينة وراجعت القيم والتنبيهات</label>
+          <div v-if="deviceAlerts.length" role="status" class="my-3 rounded-lg border border-amber-400 bg-amber-50 p-3 text-sm text-amber-950">
+            <strong>تنبيه من الجهاز عن دقة النتيجة:</strong> <bdi>{{ deviceAlerts.join(' • ') }}</bdi>
+            <div>افحص العينة (تخثر أو تكتل) وتأكد من القيمة قبل الحفظ. التنبيه للموظف فقط ولا يظهر بتقرير المريض.</div>
+          </div>
+          <label class="block my-4"><input type="checkbox" v-model="deviceChecked" :disabled="deviceBusy"/> تحققت من هوية المريض وكل عينة وراجعت القيم والتنبيهات<template v-if="deviceAlerts.length">، وفحصت العينة</template></label>
           <button type="button" @click="manual.save" :disabled="!deviceChecked || deviceBusy" class="rounded-lg bg-teal-800 px-4 py-2 text-white disabled:opacity-40">حفظ النتائج كمسودة</button>
           <button type="button" :disabled="deviceBusy" @click="deviceReview=false" class="p-2">رجوع للاختيار</button>
         </section>
@@ -1734,7 +1738,7 @@ const manual = useManualResults(updateResultRecord, async () => {
   window.location.reload();
 });
 const {selected: deviceDraft, review: deviceReview, confirmed: deviceChecked, busy: deviceBusy,
-  heldPanels, unmapped: deviceUnmapped, error: deviceError} = manual;
+  alerts: deviceAlerts, heldPanels, unmapped: deviceUnmapped, error: deviceError} = manual;
 
 const saveTestRow = async (item) => {
   if (deviceDraft.value.length) return manual.show();
