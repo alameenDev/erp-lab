@@ -138,7 +138,7 @@ final class ManualDeviceController extends DeviceResultController
         // Sample-quality alerts always need a person, even with an exact barcode.
         if (!empty($selection[0]['meta']['dh3x_review'])) return;
         $result = LabBasket::write($invoice,$selection,$data,null)[0];
-        $changed = Inbox::readings($lab)->where('id',$row->id)->whereNull('applied_at')->whereNull('hold')
+        $changed = Inbox::readings($lab)->where('id',$row->id)->whereNull('applied_at')->whereNull('archived_at')->whereNull('hold')
             ->update(['invoice_id'=>$invoice->id,'test_id'=>$target,'result_id'=>$result['id'],
                 'operator'=>'Auto · Barcode','applied_at'=>now()]);
         abort_unless($changed===1,409);
@@ -146,7 +146,7 @@ final class ManualDeviceController extends DeviceResultController
 
     private function entries(int $lab)
     {
-        return DB::table('manual_device_readings as r')->where('r.lab_id',$lab)
+        return DB::table('manual_device_readings as r')->where('r.lab_id',$lab)->whereNull('r.archived_at')
             ->leftJoin('device_test_mappings as m',function ($j) {
                 $j->on('r.device_id','=','m.device_id')->on('r.source_key','=','m.source_key');
             })->select(['r.id','r.device','r.device_id','r.adapter','r.sample','r.name','r.value','r.unit','r.flags',
@@ -247,7 +247,7 @@ final class ManualDeviceController extends DeviceResultController
             // Readings held by older alert rules become selectable without resending the sample.
             $cbc = $devices->filter(fn($d)=>$d->bridgeSettings()['adapter']===DH::ADAPTER);
             foreach (Inbox::readings($lab)->whereIn('device_id',$cbc->keys()->all())->where('adapter',DH::ADAPTER)
-                ->whereNull('applied_at')->whereNotNull('hold')->where('sample',$in['barcode'])
+                ->whereNull('applied_at')->whereNull('archived_at')->whereNotNull('hold')->where('sample',$in['barcode'])
                 ->orderByDesc('id')->limit(10)->get()->groupBy('device_id') as $id=>$held) {
                 $locked = LabDevice::with('lab')->where('lab_id_fk',$lab)->lockForUpdate()->findOrFail($id);
                 foreach ($held as $row) Inbox::recheck($locked,$row);
@@ -265,7 +265,7 @@ final class ManualDeviceController extends DeviceResultController
             // Held panels may have no mapping yet. Never expose them as selectable rows.
             $heldPanels = DB::table('manual_device_readings')
                 ->where('lab_id',$lab)->whereIn('device_id',$cbc->keys()->all())
-                ->where('adapter',DH::ADAPTER)->whereNull('applied_at')->whereNotNull('hold')
+                ->where('adapter',DH::ADAPTER)->whereNull('applied_at')->whereNull('archived_at')->whereNotNull('hold')
                 ->where('sample',$in['barcode'])->orderByDesc('id')
                 ->get(['id','sample','device','received_at','hold','flags'])
                 ->filter(fn($r)=>(string)$r->sample===$in['barcode'])->values();
@@ -313,7 +313,7 @@ final class ManualDeviceController extends DeviceResultController
                 ->orderBy('id')->lockForUpdate()->get()->keyBy('id')->all();
             $items = [];
             foreach ($rows as $row) {
-                abort_if($row->applied_at || $row->hold || !isset($devices[$row->device_id]),409,'النتيجة مستخدمة أو موقوفة. حدّث القائمة.');
+                abort_if($row->applied_at || $row->archived_at || $row->hold || !isset($devices[$row->device_id]),409,'النتيجة مستخدمة أو موقوفة. حدّث القائمة.');
                 if ($row->related) {
                     abort_if(Inbox::readings($lab)->where('related',$row->related)
                         ->where('invoice_id','!=',$in['invoice_id'])->lockForUpdate()->first(),
@@ -337,7 +337,7 @@ final class ManualDeviceController extends DeviceResultController
             app(AuditTrail::class)->watchInvoice($invoice->id);
             $results = LabBasket::write($invoice,$selection,$data,$user->id);
             foreach ($rows as $i=>$row) {
-                $count = Inbox::readings($lab)->where('id',$row->id)->whereNull('applied_at')->update([
+                $count = Inbox::readings($lab)->where('id',$row->id)->whereNull('applied_at')->whereNull('archived_at')->update([
                     'invoice_id'=>$invoice->id,'result_id'=>$results[$i]['id'],'test_id'=>$results[$i]['test_id'],
                     'applied_at'=>now(),'applied_by'=>$user->id,'operator'=>$user->name,
                 ]);

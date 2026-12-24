@@ -199,6 +199,26 @@ final class LabBasketTest extends TestCase
         $this->assertDatabaseHas('manual_device_readings',['sample'=>'47','hold'=>'old rule']);
     }
 
+    public function test_archived_readings_stay_hidden_and_cannot_be_applied(): void
+    {
+        [$body]=$this->setupBasket();
+        $api=self::MANUAL;
+        $this->putJson($api.'settings',['enabled'=>true])->assertOk();
+        $this->ingest($body['items'][1]);
+        $this->ingest($this->panelItem($body['items'][2],'000047',self::QUALITY));
+        $rows=$this->postJson($api.'options',$body)->assertJsonCount(2,'rows')->json('rows');
+        $table=fn()=>\DB::table('manual_device_readings');
+        $table()->update(['archived_at'=>now()]);
+        $table()->where('adapter','madina_dh3x')->update(['hold'=>'old rule']);
+        $this->postJson($api.'options',$body)->assertOk()->assertJsonCount(0,'rows')->assertJsonCount(0,'held_panels');
+        $this->getJson($api.'inbox')->assertOk()->assertJsonCount(0,'rows');
+        $this->assertSame(1,$table()->where('hold','old rule')->count());
+        $this->postJson($api.'apply',array_replace($body,['items'=>[$rows[0]],'confirmed'=>true]))->assertConflict();
+        $this->assertDatabaseCount('device_results',0);
+        // Safe on a live database where the column already exists.
+        (require database_path('migrations/2026_12_24_180000_add_archived_at_to_manual_device_readings.php'))->up();
+    }
+
     public function test_autosaved_blank_editor_does_not_block_a_late_cbc(): void
     {
         foreach ([null,[],'','{"html":"<p><\/p>","text":null}',['html'=>'<p></p>','text'=>null],['html'=>'<p>&nbsp;<br></p>'],'<p> </p>'] as $blank) {
