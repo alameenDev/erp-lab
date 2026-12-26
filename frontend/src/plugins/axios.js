@@ -136,7 +136,7 @@ _axios.interceptors.response.use(
         // Keep the notification draft and its idempotency key mounted so an
         // interrupted campaign request can be retried without sending twice.
         // Owner screens also provide an inline retry and must retain their lab/date selection.
-        if (!error.config?._quietLoader && !['/learning-demo/', '/lab-notifications/', '/owner-portal/'].some(prefix => error.config?.url?.startsWith(prefix))) router.push("/error/503");
+        if (!(globalThis.window?.digitalLabDesktop && error.response?.data?.desktop_maintenance) && !error.config?._quietLoader && !['/learning-demo/', '/lab-notifications/', '/owner-portal/'].some(prefix => error.config?.url?.startsWith(prefix))) router.push("/error/503");
         break;
 
       default:
