@@ -586,6 +586,8 @@ Route::group(['middleware' => ['auth:sanctum', \App\Http\Middleware\RestrictAtte
     Route::get('super-admin/revenue-trend', [SuperAdminController::class, 'revenueTrend']);
     Route::get('super-admin/lab-detail/{labId}', [SuperAdminController::class, 'labDetail']);
     Route::put('super-admin/labs/{lab}/hybrid', [\App\Http\Controllers\HybridController::class,'toggle']);
+    Route::post('desktop/connect', [\App\Http\Controllers\HybridController::class,'connectDesktop'])->middleware('throttle:10,1');
+    Route::post('desktop/archive', [\App\Http\Controllers\HybridController::class,'archiveDesktop'])->middleware('throttle:90,1');
     Route::post('hybrid/bootstrap', [\App\Http\Controllers\HybridController::class,'bootstrap'])->middleware('throttle:10,1');
     Route::post('hybrid/push', [\App\Http\Controllers\HybridController::class,'push'])->middleware('throttle:60,1');
     Route::get('super-admin/labs', [SuperAdminController::class, 'labsList']);
