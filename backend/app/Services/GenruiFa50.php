@@ -74,7 +74,7 @@ final class GenruiFa50
         abort_unless(preg_match('/^MSH\|[^|\r]*\|\s*Genius\s*\|\s*FA50\s*\|/i', $raw)
             && substr_count($raw, 'MSH|') === 1, 422, 'Not an FA50 message.');
         [$row,$sample,$key,$type,$repeat] = $this->parse($raw, $submitted, $manual);
-        $review = self::reviewable($type,$row,$repeat);
+        $review = self::reviewable($type,$row,$repeat,$manual && (int) config('madina.lab_id')===1010354);
         abort_unless($review || ($type === 'NM' && $row['result_status'] === 'F' && self::numeric($row)),
             422, 'FA50: unsupported value or status.');
         $delivery = hash('sha256', json_encode([self::ADAPTER,$sample,$key,$row,$type], JSON_THROW_ON_ERROR));
@@ -94,11 +94,11 @@ final class GenruiFa50
     }
 
     // Observed FA50 text profile: OBX-13 echoes OBX-5. An empty OBX-11 is NOT final.
-    private static function reviewable(string $type, array $row, ?string $repeat): bool
+    private static function reviewable(string $type, array $row, ?string $repeat, bool $critical=false): bool
     {
         return $type === 'ST' && $row['result_status'] === '' && self::numeric($row)
             && $repeat === $row['value'] && trim($row['unit']) !== ''
-            && in_array($row['flags'], ['N','H','L'], true);
+            && in_array($row['flags'], $critical ? ['N','H','L','HH','LL','AA'] : ['N','H','L'], true);
     }
 
     private static function eligibleForReview(DeviceResult $result): bool

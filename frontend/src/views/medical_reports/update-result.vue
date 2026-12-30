@@ -1736,7 +1736,8 @@ const manual = useManualResults(updateResultRecord, async () => {
   autoSaveReady.value = false;
   autoSaveDirty = false;
   window.location.reload();
-});
+}, () => autoSaveReady.value && !autoSaveDirty && !autoSaveInFlight && !autoSavePending && !savingTestRow.value
+  && !document.querySelector("input:focus, textarea:focus, select:focus, [contenteditable]:focus, [role=dialog]"));
 const {selected: deviceDraft, review: deviceReview, confirmed: deviceChecked, busy: deviceBusy,
   alerts: deviceAlerts, heldPanels, unmapped: deviceUnmapped, error: deviceError} = manual;
 

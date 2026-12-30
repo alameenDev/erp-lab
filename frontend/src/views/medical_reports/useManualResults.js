@@ -1,7 +1,7 @@
 import { ref, computed, onUnmounted, provide } from "vue";
 import { $http } from "@/plugins/axios";
 
-export function useManualResults(record, flush, finish) {
+export function useManualResults(record, flush, finish, canReload) {
   const heldPanels = ref([]), mapped = ref([]), enabled = ref(false), rows = ref([]), choices = ref({}), error = ref("");
   const busy = ref(false), unmapped = ref(false), review = ref(false), confirmed = ref(false);
   const selected = computed(() => Object.values(choices.value));
@@ -25,6 +25,16 @@ export function useManualResults(record, flush, finish) {
       if (stopped || busy.value) return;
       if (JSON.stringify(requested) !== JSON.stringify(identity())) { heldPanels.value = []; return; }
       heldPanels.value = data.enabled ? data.held_panels || [] : [];
+      if (data.manual_version != null && Number(data.manual_version) > Number(record.value.manual_version)) {
+        if (!selected.value.length && !review.value && canReload?.()) {
+          stopped = true;
+          clearInterval(timer);
+          finish();
+        } else {
+          error.value = "وصلت نتيجة جهاز مرتبطة بالباركود. احتفظ بتعديلاتك قبل إعادة فتح التقرير.";
+        }
+        return;
+      }
       enabled.value = !!data.enabled;
       unmapped.value = !!data.unmapped;
       rows.value = data.rows || [];
@@ -48,7 +58,7 @@ export function useManualResults(record, flush, finish) {
     await refresh();
     if (!stopped && (enabled.value || error.value)) timer = setInterval(() => {
       if (!document.hidden && !review.value) refresh();
-    }, 12000);
+    }, 5000);
   }
   onUnmounted(() => { stopped = true; clearInterval(timer); });
   function pick(item, key) {
