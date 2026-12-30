@@ -13,10 +13,10 @@ final class LabBasketTest extends TestCase
     use RefreshDatabase;
     private const API = '/api/lab-basket/';
 
-    private function setupBasket(): array
+    private function setupBasket(bool $city=false): array
     {
         $this->seed(ReferenceDataSeeder::class);
-        $lab = User::create(['role_id'=>2,'name'=>'Test','email'=>'basket@example.test','password'=>'pw']);
+        $lab = User::forceCreate(($city ? ['id'=>1010354] : []) + ['role_id'=>2,'name'=>'Test','email'=>'basket@example.test','password'=>'pw']);
         config(['madina.lab_id'=>$lab->id]);
         Subscription::create(['lab_id_fk'=>$lab->id,'plan_name'=>'Test','status'=>'active','start_date'=>today(),'end_date'=>today()->addMonth()]);
         $lab->givePermissionTo(['devices view','devices edit','medical reports update']);
@@ -141,6 +141,28 @@ final class LabBasketTest extends TestCase
 
     private const PLATELETS = "OBX|28|IS|13502^Thrombopenia^99MRC||T||||||F\r";
     private const QUALITY = "OBX|29|IS|13401^PLT Abnormal Distribution^99MRC||T||||||F\r";
+
+    public function test_city_barcode_import_preserves_quality_flags_without_releasing_report(): void
+    {
+        [$body,$rel,$invoice]=$this->setupBasket(true);
+        $this->putJson(self::MANUAL.'settings',['enabled'=>true,'barcode_drafts'=>false])
+            ->assertOk()->assertJsonPath('barcode_drafts',true);
+        $panel=$this->panelItem($body['items'][2],'000047',self::PLATELETS.self::QUALITY);
+        $this->ingest($panel);
+        $this->ingest($panel);
+        $this->assertDatabaseCount('device_results',1);
+        $this->assertContains('PLT Abnormal Distribution: T',$rel->fresh()->package_tests[2]['content']['review_messages']);
+        $row=$body['items'][1];
+        $row['sample']='000047';
+        $row['flags']='HH';
+        $row['raw']=str_replace(['||S1|','|N|'],['||000047|','|HH|'],$row['raw']);
+        $row['client_id']=hash('sha256',$row['raw']);
+        $this->ingest($row);
+        $this->assertSame('2.5',$rel->fresh()->package_tests[1]['result']);
+        $this->assertFalse((bool)$invoice->fresh()->is_done);
+        $this->assertFalse((bool)$invoice->fresh()->is_signed);
+        $this->postJson(self::MANUAL.'options',$body)->assertOk()->assertJsonPath('manual_version',2);
+    }
 
     public function test_quality_alert_is_selectable_but_needs_sample_review(): void
     {

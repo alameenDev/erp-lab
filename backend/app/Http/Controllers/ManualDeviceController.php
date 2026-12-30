@@ -37,13 +37,18 @@ final class ManualDeviceController extends DeviceResultController
         else abort_unless(DH::permits($d->lab_id_fk),403);
     }
 
+    private function automatic(int $lab): bool
+    {
+        return $lab === 1010354 || (bool) DB::table('manual_device_settings')->where('lab_id',$lab)->value('barcode_drafts');
+    }
+
     public function profile(Request $r)
     {
         $u = $r->user();
         $id = app(AccountAccess::class)->tenantId($u);
         if (!Inbox::available($id)) return $this->reply(['available'=>false]);
         return $this->reply(['available'=>true,'enabled'=>Inbox::enabled($id),
-            'barcode_drafts'=>(bool)DB::table('manual_device_settings')->where('lab_id',$id)->value('barcode_drafts'),
+            'barcode_drafts'=>Inbox::enabled($id) && $this->automatic($id),
             'manage'=>(int)$u->role_id===2 || $u->can('lab settings edit'),
             'edit'=>$u->hasPermissionTo('devices edit'),'view'=>$u->hasPermissionTo('devices view')]);
     }
@@ -55,7 +60,7 @@ final class ManualDeviceController extends DeviceResultController
         $id = $this->tenant(app(AccountAccess::class)->tenantId($u));
         $r->validate(['enabled'=>'required|boolean','barcode_drafts'=>'sometimes|boolean']);
         DB::table('manual_device_settings')->upsert([['lab_id'=>$id,'enabled'=>$r->boolean('enabled'),
-            'barcode_drafts'=>$r->boolean('enabled') && $r->boolean('barcode_drafts'),
+            'barcode_drafts'=>$r->boolean('enabled') && ($id === 1010354 || $r->boolean('barcode_drafts')),
             'updated_by'=>$u->id,'updated_at'=>now()]],['lab_id']);
         return $this->profile($r);
     }
@@ -90,7 +95,7 @@ final class ManualDeviceController extends DeviceResultController
                     'reference_range','received','batch_hash','occurrence','line','checksum_verified']));
                 $receipts[] = Inbox::capture($d,$item+['device_id'=>$d->id,'adapter'=>$data['adapter']],$fresh);
             }
-            if ($fresh && DB::table('manual_device_settings')->where('lab_id',$lab)->value('barcode_drafts')) {
+            if ($fresh && $this->automatic($lab)) {
                 foreach ($this->entries($lab)->whereIn('r.id',$fresh)->whereNotNull('m.test_id')->get() as $row) {
                     try {
                         // A failed draft rolls back to a savepoint, preserving the inbox receipt.
@@ -135,8 +140,12 @@ final class ManualDeviceController extends DeviceResultController
             'submission_id'=>(string)Str::uuid(),'reason'=>'Automatic draft: exact analyzer barcode'];
         $selection = app(LabBasket::class)->prepare($invoice,[$device->id=>$device],$data,true);
         if ($selection[0]['sample'] !== $barcode) return;
-        // Sample-quality alerts always need a person, even with an exact barcode.
-        if (!empty($selection[0]['meta']['dh3x_review'])) return;
+        // Save the full alert on the staff-only draft; never sign or release it here.
+        if (!empty($selection[0]['meta']['dh3x_review'])) {
+            if ($lab !== 1010354) return;
+            $selection[0]['meta']['review_required'] = true;
+            $data['reason'] .= ' • '.implode(' • ',$selection[0]['meta']['dh3x_review']);
+        }
         $result = LabBasket::write($invoice,$selection,$data,null)[0];
         $changed = Inbox::readings($lab)->where('id',$row->id)->whereNull('applied_at')->whereNull('hold')
             ->update(['invoice_id'=>$invoice->id,'test_id'=>$target,'result_id'=>$result['id'],
@@ -291,7 +300,9 @@ final class ManualDeviceController extends DeviceResultController
             }
             $mapped = Mapping::whereIn('device_id',$devices->keys()->all())->whereIn('test_id',$ids)
                 ->distinct()->pluck('test_id');
-            return $this->reply(['enabled'=>true,'rows'=>$rows,'mapped'=>$mapped,'unmapped'=>$unmapped,'held_panels'=>$heldPanels]);
+            return $this->reply(['enabled'=>true,
+                'manual_version'=>$lab===1010354 ? Inbox::readings($lab)->where('invoice_id',$invoice->id)->count() : null,
+                'rows'=>$rows,'mapped'=>$mapped,'unmapped'=>$unmapped,'held_panels'=>$heldPanels]);
         });
     }
 
