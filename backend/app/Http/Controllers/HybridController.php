@@ -139,4 +139,44 @@ final class HybridController extends Controller
             return response()->json($receipt);
         });
     }
+
+    private function station(Request $r): array
+    {
+        [$lab,,$end]=$this->access($r);
+        abort_unless((int)$r->user()->id===(int)$lab->id,403);
+        $r->validate(['device'=>'required|regex:/^[a-f0-9]{64}$/','license'=>'required|string|max:100']);
+        $config=config('desktop_cloud.stations.'.$lab->id);
+        abort_unless($config && hash_equals($config['device'],$r->device)
+            && hash_equals($config['license'],$r->license),403);
+        return [$lab,$end,$config];
+    }
+
+    private function grant(Request $r,array $config): string
+    {
+        return hash_hmac('sha256',json_encode([$r->user()->id,$r->device,$r->license,$config['hash'],hash('sha256',(string)$r->bearerToken())]),config('app.key'));
+    }
+
+    public function connectDesktop(Request $r)
+    {
+        [$lab,$end,$config]=$this->station($r);
+        abort_unless(is_string($r->input('code')) && strlen($r->code)<=128
+            && password_verify($r->code,$config['hash']),403);
+        return ['grant'=>$this->grant($r,$config),'lab'=>(int)$lab->id,'email'=>$lab->email,'device'=>$r->device,
+            'until'=>min(now()->addDays(7)->timestamp,\Carbon\Carbon::parse($end)->endOfDay()->timestamp)];
+    }
+
+    public function archiveDesktop(Request $r)
+    {
+        [$lab,$end,$config]=$this->station($r);
+        abort_unless(hash_equals($this->grant($r,$config),(string)$r->header('X-Station-Grant')),403);
+        if ($r->boolean('heartbeat')) return ['lab'=>(int)$lab->id,'until'=>min(now()->addDays(7)->timestamp,\Carbon\Carbon::parse($end)->endOfDay()->timestamp)];
+        $data=$r->validate(['bucket'=>'required|regex:/^[a-z_]{1,48}$/D','page'=>'required|integer|min:0',
+            'digest'=>'required|regex:/^[a-f0-9]{64}$/D','payload'=>'required|string|max:1500000']);
+        $bytes=base64_decode($data['payload'],true);
+        abort_unless($bytes!==false && hash_equals(hash('sha256',$bytes),$data['digest']),422);
+        $key=['lab_id'=>$lab->id,'device'=>$r->device,'bucket'=>$data['bucket'],'page'=>$data['page']];
+        DB::table('desktop_archives')->upsert([$key+['digest'=>$data['digest'],
+            'payload'=>encrypt($data['payload']),'updated_at'=>now()]],array_keys($key),['digest','payload','updated_at']);
+        return $key+['digest'=>$data['digest']];
+    }
 }
